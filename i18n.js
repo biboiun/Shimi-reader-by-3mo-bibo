@@ -115,8 +115,13 @@ window.AR_TO_EN_STATIC = {
   "اكتب كلمة أو جملة...": "Type a word or phrase...",
   "تصدير": "Export",
   "تصدير كمستند Markdown": "Export as Markdown",
+<<<<<<< Updated upstream
   "📖 Shimi v0.2 — مكتبة القراءة": "📖 Shimi v0.2 — Library",
   "📖 مكتبة القراءة": "📖 Shimi v0.2 — Library",
+=======
+  "📖 Shimi v0.2.1 — مكتبة القراءة": "📖 Shimi v0.2.1 — Library",
+  "📖 مكتبة القراءة": "📖 Shimi v0.2.1 — Library",
+>>>>>>> Stashed changes
   "يدعم صيغ EPUB و PDF — أضف سلاسل كاملة أو ملفات فردية، وتُحفظ كتبك وأغلفتها وتقدمك تلقائياً.": "Supports EPUB & PDF — add full series or single books. Covers, genres & progress are saved automatically.",
   "📚 + إضافة سلسلة": "📚 + Add Series",
   "+ إضافة ملف كتاب": "+ Add Book File",
@@ -197,7 +202,11 @@ window.AR_TO_EN_STATIC = {
   "تشغيل / إيقاف القراءة الصوتية": "Toggle Read Aloud (TTS)",
   "إغلاق النوافذ / الخروج من التركيز": "Close modals / Exit focus mode",
   "مقدم لكم من عمو بيبو": "Presented by Amo Bibo",
+<<<<<<< Updated upstream
   "Shimi v0.2 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)": "Shimi v0.2 — Pro Book, Light Novel & Manga Reader (EPUB / PDF / CBR / CBZ)",
+=======
+  "Shimi v0.2.1 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)": "Shimi v0.2.1 — Pro Book, Light Novel & Manga Reader (EPUB / PDF / CBR / CBZ)",
+>>>>>>> Stashed changes
   "🎵 قناة التيك توك (@3mo_bibo)": "🎵 TikTok Channel (@3mo_bibo)",
   "☕ ادعم عمو بيبو (Ko-fi)": "☕ Support Amo Bibo (Ko-fi)",
   "📖 دخول للمكتبة": "📖 Enter Library",

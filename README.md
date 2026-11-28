@@ -1,4 +1,8 @@
+<<<<<<< Updated upstream
 # Shimi
+=======
+# Shimi v0.2.1
+>>>>>>> Stashed changes
 
 **Shimi** is a lightweight desktop & web reader for **EPUB, PDF, CBR, and CBZ** — built for books, light novels, manga, and comics with bilingual **Arabic / English** UI support.
 
@@ -42,4 +46,12 @@ Or double-click `Start Book Reader.bat` on Windows.
 pip install pyinstaller
 python -m PyInstaller --noconfirm Shimi.spec
 ```
+<<<<<<< Updated upstream
 The compiled executable will be generated in `dist/Shimi.exe`.
+=======
+The compiled application will be generated in `dist/Shimi/Shimi.exe` (one-directory mode with UPX disabled to minimize antivirus false positives).
+
+## Antivirus / SmartScreen Note
+
+Pre-built Windows `.exe` packages created with PyInstaller without a paid Code Signing certificate may occasionally trigger false-positive warnings in some antivirus engines or Windows SmartScreen. You can always inspect the source code in this repository and run the app directly via Python (`python desktop_app.py` or `python server.py`).
+>>>>>>> Stashed changes
