@@ -1,4 +1,4 @@
-# Shimi v0.2
+# Shimi
 
 **Shimi** is a lightweight desktop & web reader for **EPUB, PDF, CBR, and CBZ** — built for books, light novels, manga, and comics with bilingual **Arabic / English** UI support.
 
