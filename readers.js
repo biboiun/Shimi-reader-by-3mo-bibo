@@ -706,9 +706,6 @@ class EpubBook {
       const isImageOnly = !hasText && /<(img|svg)/i.test(ch.html);
 
       if (isImageOnly) {
-<<<<<<< Updated upstream
-        pages.push({ chapterIndex: c, localPage: 0, totalInChapter: 1, isBlank: false, isImageOnly: true });
-=======
         const tmp = document.createElement("div");
         tmp.innerHTML = ch.html;
         const mediaNodes = Array.from(tmp.querySelectorAll("svg, img")).filter(
@@ -728,7 +725,6 @@ class EpubBook {
         } else {
           pages.push({ chapterIndex: c, localPage: 0, totalInChapter: 1, isBlank: false, isImageOnly: true });
         }
->>>>>>> Stashed changes
       } else {
         measurer.innerHTML = ch.html;
         const totalCols = Math.max(1, Math.round(measurer.scrollWidth / innerW));
@@ -783,9 +779,6 @@ class EpubBook {
 
     if (pageInfo.isImageOnly) {
       viewport.style.cssText = "display:flex;align-items:center;justify-content:center;width:100%;height:100%;";
-<<<<<<< Updated upstream
-      viewport.innerHTML = chapter.html;
-=======
       if (typeof pageInfo.imageIndex === "number") {
         const tmp = document.createElement("div");
         tmp.innerHTML = chapter.html;
@@ -798,7 +791,6 @@ class EpubBook {
       } else {
         viewport.innerHTML = chapter.html;
       }
->>>>>>> Stashed changes
       viewport.querySelectorAll("img, svg").forEach((el) => {
         el.style.maxWidth = "100%";
         el.style.maxHeight = "100%";

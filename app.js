@@ -1450,11 +1450,7 @@
     els.bookFrame.classList.remove("zoom-pannable", "is-panning");
     state.coverOffset = book.isComic
       ? localStorage.getItem(`reader_coverOffset_${id}`) !== "false"
-<<<<<<< Updated upstream
-      : localStorage.getItem(`reader_coverOffset_${id}`) === "true";
-=======
       : false;
->>>>>>> Stashed changes
     els.coverOffsetBtn.hidden = !book.isComic;
     els.coverOffsetBtn.classList.toggle("active-toggle", state.coverOffset);
     els.ttsBtn.hidden = Boolean(book.isComic);
@@ -2213,16 +2209,10 @@
      NAVIGATION & MODE SWITCHING
      ========================================================= */
   function setMode(mode, force = false) {
-<<<<<<< Updated upstream
-    if (!force && state.mode === mode) return;
-    state.mode = mode;
-    localStorage.setItem("reader_mode", mode);
-=======
     if (mode === "webtoon" && (!state.book || !state.book.isComic)) mode = "scroll";
     if (!force && state.mode === mode) return;
     state.mode = mode;
     if (mode !== "webtoon") localStorage.setItem("reader_mode", mode);
->>>>>>> Stashed changes
     if (state.bookId) {
       const modeKey = state.activeBookFolder
         ? `reader_mode_s_${state.activeBookFolder}`

@@ -29,11 +29,7 @@ def main():
     storage_dir.mkdir(parents=True, exist_ok=True)
 
     window = webview.create_window(
-<<<<<<< Updated upstream
-        "Shimi v0.2",
-=======
         "Shimi v0.2.1",
->>>>>>> Stashed changes
         url,
         width=1280,
         height=820,
