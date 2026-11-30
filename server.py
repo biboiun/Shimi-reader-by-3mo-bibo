@@ -362,10 +362,41 @@ def save_file_native(default_name, raw_bytes):
     return {"ok": True, "cancelled": False, "path": out_path}
 
 
+def _scan_single_folder_files(folder_path, folder_label_override=None):
+    root_path = Path(folder_path)
+    if not root_path.is_dir():
+        return []
+    root_name = folder_label_override or root_path.name or str(root_path)
+    found = []
+    for dirpath, _, filenames in os.walk(root_path):
+        rel_dir = Path(dirpath).relative_to(root_path)
+        if folder_label_override and str(rel_dir) != ".":
+            continue
+        folder_label = root_name if str(rel_dir) == "." else f"{root_name} / {rel_dir.as_posix()}"
+        dir_str = str(Path(dirpath).resolve())
+        for fn in filenames:
+            if fn.lower().endswith((".pdf", ".epub", ".cbr", ".cbz")):
+                full_p = Path(dirpath) / fn
+                try:
+                    fsize = full_p.stat().st_size
+                except OSError:
+                    continue
+                tok = uuid.uuid4().hex
+                with state_lock:
+                    local_file_tokens[tok] = str(full_p)
+                found.append({
+                    "token": tok,
+                    "name": fn,
+                    "folder": folder_label,
+                    "folderPath": dir_str,
+                    "size": fsize,
+                })
+    return found
+
+
 def pick_folder_native():
     import tkinter as tk
     from tkinter import filedialog
-    import uuid
 
     root = tk.Tk()
     root.withdraw()
@@ -379,25 +410,19 @@ def pick_folder_native():
     if not folder:
         return {"ok": False, "cancelled": True, "files": []}
 
-    root_path = Path(folder)
-    root_name = root_path.name or str(root_path)
+    found = _scan_single_folder_files(folder)
+    return {"ok": True, "cancelled": False, "rootPath": str(Path(folder).resolve()), "files": found}
+
+
+def scan_watched_folders(folders_list):
     found = []
-    for dirpath, _, filenames in os.walk(root_path):
-        rel_dir = Path(dirpath).relative_to(root_path)
-        folder_label = root_name if str(rel_dir) == "." else f"{root_name} / {rel_dir.as_posix()}"
-        for fn in filenames:
-            if fn.lower().endswith((".pdf", ".epub", ".cbr", ".cbz")):
-                full_p = Path(dirpath) / fn
-                tok = uuid.uuid4().hex
-                with state_lock:
-                    local_file_tokens[tok] = str(full_p)
-                found.append({
-                    "token": tok,
-                    "name": fn,
-                    "folder": folder_label,
-                    "size": full_p.stat().st_size,
-                })
-    return {"ok": True, "cancelled": False, "files": found}
+    for item in folders_list or []:
+        fpath = (item.get("folderPath") or "").strip()
+        flabel = (item.get("folderName") or "").strip()
+        if not fpath or not os.path.isdir(fpath):
+            continue
+        found.extend(_scan_single_folder_files(fpath, folder_label_override=flabel or None))
+    return {"ok": True, "files": found}
 
 
 def fetch_json(url, timeout=8, data=None, headers=None):
@@ -741,7 +766,7 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             tok = (qs.get("token") or [""])[0]
             with state_lock:
-                fpath = local_file_tokens.get(tok)
+                fpath = local_file_tokens.pop(tok, None)
             if not fpath or not os.path.isfile(fpath):
                 self.send_response(404)
                 self.end_headers()
@@ -847,6 +872,21 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
             return
         if path == "/api/pick_folder":
             result = pick_folder_native()
+            payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if path == "/api/scan_folders":
+            length = int(self.headers.get("Content-Length") or "0")
+            raw = self.rfile.read(min(length, 65536))
+            try:
+                body = json.loads(raw.decode("utf-8"))
+            except Exception:
+                body = {}
+            result = scan_watched_folders(body.get("folders") or [])
             payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")

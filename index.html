@@ -3,11 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<<<<<<< Updated upstream
-  <title>Shimi v0.2</title>
-=======
-  <title>Shimi v0.2.1</title>
->>>>>>> Stashed changes
+  <title>Shimi v0.3</title>
   <link rel="icon" type="image/png" href="assets/app_icon.png" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -540,11 +536,7 @@
         <button class="btn" id="introLangBtn" style="align-self:flex-end;font-size:12px;padding:4px 10px">🌐 English</button>
         <img class="intro-avatar" src="assets/amo_bibo.jpg" alt="عمو بيبو" />
         <h2 class="intro-title" data-i18n="introTitle">مقدم لكم من عمو بيبو</h2>
-<<<<<<< Updated upstream
-        <p class="intro-sub" data-i18n="introSub">Shimi v0.2 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)</p>
-=======
-        <p class="intro-sub" data-i18n="introSub">Shimi v0.2.1 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)</p>
->>>>>>> Stashed changes
+        <p class="intro-sub" data-i18n="introSub">Shimi v0.3 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)</p>
         <div class="intro-links">
           <button class="btn intro-link-btn intro-tiktok" id="introTiktokBtn" data-url="https://www.tiktok.com/@3mo_bibo" data-i18n="introTiktok">🎵 قناة التيك توك (@3mo_bibo)</button>
           <button class="btn intro-link-btn intro-kofi" id="introKofiBtn" data-url="https://ko-fi.com/biboaswany" data-i18n="introKofi">☕ ادعم عمو بيبو (Ko-fi)</button>
@@ -554,10 +546,10 @@
     </div>
   </div>
 
-  <input type="file" id="addToSeriesInput" accept=".pdf,.epub,application/pdf,application/epub+zip" multiple hidden />
+  <input type="file" id="addToSeriesInput" accept=".pdf,.epub,.cbr,.cbz,application/pdf,application/epub+zip,application/vnd.comicbook-rar,application/vnd.comicbook+zip,application/x-cbr,application/x-cbz" multiple hidden />
   <!-- Drag & Drop Overlay -->
   <div class="drop-overlay" id="dropOverlay" hidden>
-    <div class="drop-box" data-i18n="dropHint">أفلت ملف الكتاب هنا لفتحه (EPUB / PDF)</div>
+    <div class="drop-box" data-i18n="dropHint">أفلت ملف الكتاب هنا لفتحه (EPUB / PDF / CBR / CBZ)</div>
   </div>
 
   <!-- Local Offline Libraries -->

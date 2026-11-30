@@ -115,13 +115,8 @@ window.AR_TO_EN_STATIC = {
   "اكتب كلمة أو جملة...": "Type a word or phrase...",
   "تصدير": "Export",
   "تصدير كمستند Markdown": "Export as Markdown",
-<<<<<<< Updated upstream
-  "📖 Shimi v0.2 — مكتبة القراءة": "📖 Shimi v0.2 — Library",
-  "📖 مكتبة القراءة": "📖 Shimi v0.2 — Library",
-=======
-  "📖 Shimi v0.2.1 — مكتبة القراءة": "📖 Shimi v0.2.1 — Library",
-  "📖 مكتبة القراءة": "📖 Shimi v0.2.1 — Library",
->>>>>>> Stashed changes
+  "📖 Shimi v0.3 — مكتبة القراءة": "📖 Shimi v0.3 — Library",
+  "📖 مكتبة القراءة": "📖 Shimi v0.3 — Library",
   "يدعم صيغ EPUB و PDF — أضف سلاسل كاملة أو ملفات فردية، وتُحفظ كتبك وأغلفتها وتقدمك تلقائياً.": "Supports EPUB & PDF — add full series or single books. Covers, genres & progress are saved automatically.",
   "📚 + إضافة سلسلة": "📚 + Add Series",
   "+ إضافة ملف كتاب": "+ Add Book File",
@@ -202,19 +197,21 @@ window.AR_TO_EN_STATIC = {
   "تشغيل / إيقاف القراءة الصوتية": "Toggle Read Aloud (TTS)",
   "إغلاق النوافذ / الخروج من التركيز": "Close modals / Exit focus mode",
   "مقدم لكم من عمو بيبو": "Presented by Amo Bibo",
-<<<<<<< Updated upstream
-  "Shimi v0.2 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)": "Shimi v0.2 — Pro Book, Light Novel & Manga Reader (EPUB / PDF / CBR / CBZ)",
-=======
-  "Shimi v0.2.1 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)": "Shimi v0.2.1 — Pro Book, Light Novel & Manga Reader (EPUB / PDF / CBR / CBZ)",
->>>>>>> Stashed changes
+  "Shimi v0.3 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)": "Shimi v0.3 — Pro Book, Light Novel & Manga Reader (EPUB / PDF / CBR / CBZ)",
   "🎵 قناة التيك توك (@3mo_bibo)": "🎵 TikTok Channel (@3mo_bibo)",
   "☕ ادعم عمو بيبو (Ko-fi)": "☕ Support Amo Bibo (Ko-fi)",
   "📖 دخول للمكتبة": "📖 Enter Library",
   "أفلت ملف الكتاب هنا لفتحه (EPUB / PDF)": "Drop your EPUB or PDF file here to open",
+  "أفلت ملف الكتاب هنا لفتحه (EPUB / PDF / CBR / CBZ)": "Drop your book or comic file here to open (EPUB / PDF / CBR / CBZ)",
   "🔄 تحويل PDF ↔ EPUB": "🔄 Convert PDF ↔ EPUB",
   "تحويل الكتب بين PDF و EPUB": "Convert books between PDF and EPUB",
   "🔄 محول الكتب (PDF ↔ EPUB)": "🔄 Book Converter (PDF ↔ EPUB)",
+  "🔄 محول الكتب والكوميكس (PDF ↔ EPUB / CBR)": "🔄 Book & Comic Converter (PDF ↔ EPUB / CBR)",
   "📂 اختر ملف من جهازك (PDF أو EPUB)": "📂 Choose a file from your device (PDF or EPUB)",
+  "📂 اختر ملف من جهازك (PDF / EPUB / CBR / CBZ)": "📂 Choose a file from your device (PDF / EPUB / CBR / CBZ)",
+  "⚙️ صيغة التحويل المطلوبة للكوميكس": "⚙️ Target Format for Comic",
+  "تحويل إلى PDF": "Convert to PDF",
+  "تحويل إلى CBZ (بدون فقدان جودة)": "Convert to CBZ (Lossless)",
   "📚 أو اختر كتاباً من مكتبتك": "📚 Or pick a book from your library",
   "-- اختر كتاباً --": "-- Select a book --",
   "⚙️ وضع التحويل (من PDF إلى EPUB)": "⚙️ PDF → EPUB Mode",

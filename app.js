@@ -494,6 +494,15 @@
 
   const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
+  function compareSiblingsByOrder(a, b) {
+    const ao = typeof a.customOrder === "number" ? a.customOrder : null;
+    const bo = typeof b.customOrder === "number" ? b.customOrder : null;
+    if (ao !== null && bo !== null && ao !== bo) return ao - bo;
+    if (ao !== null && bo === null) return -1;
+    if (ao === null && bo !== null) return 1;
+    return naturalCollator.compare(a.title || a.fileName || "", b.title || b.fileName || "");
+  }
+
   function compareBooks(a, b) {
     const dir = state.sortOrder === "desc" ? -1 : 1;
     if (state.sortBy === "recent") {
@@ -505,7 +514,42 @@
       const cmp = naturalCollator.compare(catA, catB);
       if (cmp !== 0) return cmp * dir;
     }
+    if ((a.folder || "") && a.folder === b.folder) {
+      return compareSiblingsByOrder(a, b) * dir;
+    }
     return naturalCollator.compare(a.title || a.fileName || "", b.title || b.fileName || "") * dir;
+  }
+
+  async function moveBookOrderInSeries(bookId, directionDelta, currentList) {
+    const idx = currentList.findIndex((x) => x.id === bookId);
+    if (idx === -1) return;
+    const targetIdx = idx + directionDelta;
+    if (targetIdx < 0 || targetIdx >= currentList.length) return;
+
+    const ordered = [...currentList];
+    const [moved] = ordered.splice(idx, 1);
+    ordered.splice(targetIdx, 0, moved);
+
+    await Promise.all(
+      ordered.map((item, i) => ReaderStorage.updateBookMeta(item.id, { customOrder: i }))
+    );
+    await renderBookshelf();
+  }
+
+  async function renameChapterInline(b) {
+    const promptMsg = L(
+      "اكتب الاسم الجديد للفصل / الكتاب:",
+      "Enter new chapter / book display name:"
+    );
+    const nextTitle = prompt(promptMsg, b.title || b.fileName || "");
+    if (nextTitle === null) return;
+    const trimmed = nextTitle.trim();
+    if (!trimmed || trimmed === b.title) return;
+    await ReaderStorage.updateBookMeta(b.id, { title: trimmed });
+    if (state.bookId === b.id) {
+      els.bookTitle.textContent = trimmed;
+    }
+    await renderBookshelf();
   }
 
   function applyEyeCare() {
@@ -630,7 +674,7 @@
     return card;
   }
 
-  function createBookRow(b) {
+  function createBookRow(b, siblingList = null, indexInList = -1) {
     const row = document.createElement("div");
     row.className = "book-row-card";
 
@@ -655,10 +699,17 @@
       .map((c) => `<span class="book-cat-badge">${T_GENRE(c)}</span>`)
       .join("");
 
+    const orderBadge = siblingList && indexInList >= 0
+      ? `<span class="chapter-order-badge">#${indexInList + 1}</span>`
+      : "";
+
     const info = document.createElement("div");
     info.className = "book-row-info";
     info.innerHTML = `
-      <div class="book-row-title" title="${b.title}">${b.title}</div>
+      <div class="book-row-title-wrap">
+        ${orderBadge}
+        <div class="book-row-title" title="${b.title}">${b.title}</div>
+      </div>
       ${catsHtml ? `<div class="book-card-cats">${catsHtml}</div>` : ""}
       <div class="book-row-meta">
         <span class="status-badge ${st.cls}">${st.label}</span>
@@ -671,6 +722,41 @@
 
     const actions = document.createElement("div");
     actions.className = "book-row-actions";
+
+    if (siblingList && siblingList.length > 1) {
+      const upBtn = document.createElement("button");
+      upBtn.className = "btn btn-icon";
+      upBtn.title = L("تحريك الفصل للأعلى", "Move chapter up");
+      upBtn.textContent = "⬆️";
+      upBtn.disabled = indexInList <= 0;
+      upBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        moveBookOrderInSeries(b.id, -1, siblingList);
+      });
+
+      const downBtn = document.createElement("button");
+      downBtn.className = "btn btn-icon";
+      downBtn.title = L("تحريك الفصل للأسفل", "Move chapter down");
+      downBtn.textContent = "⬇️";
+      downBtn.disabled = indexInList >= siblingList.length - 1;
+      downBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        moveBookOrderInSeries(b.id, 1, siblingList);
+      });
+
+      actions.appendChild(upBtn);
+      actions.appendChild(downBtn);
+    }
+
+    const renameBtn = document.createElement("button");
+    renameBtn.className = "btn btn-icon";
+    renameBtn.title = L("تغيير اسم الفصل", "Rename chapter");
+    renameBtn.textContent = "✏️";
+    renameBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      renameChapterInline(b);
+    });
+    actions.appendChild(renameBtn);
 
     const favBtn = document.createElement("button");
     favBtn.className = `btn btn-icon fav-btn ${b.favorite ? "is-fav" : ""}`;
@@ -982,12 +1068,18 @@
       group.className = "folder-group";
       const header = document.createElement("div");
       header.className = "folder-group-header";
+      const meta = seriesMetaMap.get(folderName);
+      const hasLinkedFolder = Boolean(meta?.folderPath);
+      const hasCustomOrder = list.some((b) => typeof b.customOrder === "number");
       header.innerHTML = `
         <div class="folder-group-title">
           ${state.activeFolder !== "ALL" ? `<button class="btn folder-back-btn">${L("→ رجوع للسلاسل", "← Back to Series")}</button>` : ""}
           <span>📚 ${T_GENRE(folderName)}</span>
+          ${hasLinkedFolder ? `<span class="watched-folder-badge" title="${meta.folderPath}">🔄 ${L("مجلد متزامن تلقائياً", "Auto-Synced Folder")}</span>` : ""}
         </div>
         <div class="folder-meta-right">
+          ${hasLinkedFolder ? `<button class="btn folder-sync-now-btn" title="${L("فحص المجلد الآن لاكتشاف أي فصول جديدة", "Scan folder now for new chapters")}">${L("🔄 تحديث المجلد", "🔄 Sync Folder")}</button>` : ""}
+          ${hasCustomOrder ? `<button class="btn folder-reset-order-btn" title="${L("إعادة الترتيب التلقائي حسب الاسم", "Reset to automatic name order")}">${L("🔢 ترتيب تلقائي", "🔢 Auto Order")}</button>` : ""}
           <button class="btn folder-add-vol-btn" title="${L("إضافة جزء جديد لهذه السلسلة", "Add Volume")}">${L("➕ إضافة جزء", "➕ Add Volume")}</button>
           <button class="btn folder-settings-btn" title="${L("تحديد تصنيفات كتب هذه السلسلة", "Series Settings")}">${L("⚙️ إعدادات السلسلة", "⚙️ Series Settings")}</button>
           <button class="btn folder-delete-btn" title="${L("حذف السلسلة بالكامل", "Delete Series")}" style="color:#dc2626">${L("🗑 حذف السلسلة", "🗑 Delete Series")}</button>
@@ -1000,6 +1092,23 @@
           e.stopPropagation();
           state.activeFolder = "ALL";
           renderBookshelf();
+        });
+      }
+      const syncBtn = header.querySelector(".folder-sync-now-btn");
+      if (syncBtn) {
+        syncBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          syncBtn.disabled = true;
+          await autoSyncWatchedFolders(true);
+          syncBtn.disabled = false;
+        });
+      }
+      const resetOrderBtn = header.querySelector(".folder-reset-order-btn");
+      if (resetOrderBtn) {
+        resetOrderBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await Promise.all(list.map((b) => ReaderStorage.updateBookMeta(b.id, { customOrder: null })));
+          await renderBookshelf();
         });
       }
       header.querySelector(".folder-add-vol-btn").addEventListener("click", (e) => {
@@ -1017,7 +1126,6 @@
       });
       group.appendChild(header);
 
-      const meta = seriesMetaMap.get(folderName);
       if (meta && (meta.author || meta.year || meta.publisher)) {
         const pills = document.createElement("div");
         pills.className = "series-meta-pills";
@@ -1036,8 +1144,8 @@
       // Books stacked cleanly under each other!
       const stacked = document.createElement("div");
       stacked.className = "books-stacked-list";
-      for (const b of filtered) {
-        stacked.appendChild(createBookRow(b));
+      for (let i = 0; i < filtered.length; i++) {
+        stacked.appendChild(createBookRow(filtered[i], filtered, i));
       }
       group.appendChild(stacked);
       els.foldersContainer.appendChild(group);
@@ -1103,8 +1211,10 @@
     };
 
     const mapped = new Set();
-    const primaryMap = kind === "ln" ? lnMap : bookMap;
-    const secondaryMap = kind === "ln" ? bookMap : lnMap;
+    const isLnOrManga = kind === "ln" || kind === "manga";
+    const primaryMap = isLnOrManga ? lnMap : bookMap;
+    const secondaryMap = isLnOrManga ? bookMap : lnMap;
+    if (kind === "manga") mapped.add("مانجا وكوميكس");
 
     for (const raw of rawList || []) {
       const lower = raw.toLowerCase();
@@ -1450,11 +1560,7 @@
     els.bookFrame.classList.remove("zoom-pannable", "is-panning");
     state.coverOffset = book.isComic
       ? localStorage.getItem(`reader_coverOffset_${id}`) !== "false"
-<<<<<<< Updated upstream
       : localStorage.getItem(`reader_coverOffset_${id}`) === "true";
-=======
-      : false;
->>>>>>> Stashed changes
     els.coverOffsetBtn.hidden = !book.isComic;
     els.coverOffsetBtn.classList.toggle("active-toggle", state.coverOffset);
     els.ttsBtn.hidden = Boolean(book.isComic);
@@ -1493,7 +1599,7 @@
     if (curRec?.folder) {
       const siblings = allBooks
         .filter((x) => (x.folder || "") === curRec.folder)
-        .sort((a, b) => naturalCollator.compare(a.title || a.fileName || "", b.title || b.fileName || ""));
+        .sort(compareSiblingsByOrder);
       const idx = siblings.findIndex((x) => x.id === id);
       if (idx > 0) state.prevVolumeRecord = siblings[idx - 1];
       if (idx !== -1 && idx + 1 < siblings.length) {
@@ -2213,16 +2319,10 @@
      NAVIGATION & MODE SWITCHING
      ========================================================= */
   function setMode(mode, force = false) {
-<<<<<<< Updated upstream
-    if (!force && state.mode === mode) return;
-    state.mode = mode;
-    localStorage.setItem("reader_mode", mode);
-=======
     if (mode === "webtoon" && (!state.book || !state.book.isComic)) mode = "scroll";
     if (!force && state.mode === mode) return;
     state.mode = mode;
     if (mode !== "webtoon") localStorage.setItem("reader_mode", mode);
->>>>>>> Stashed changes
     if (state.bookId) {
       const modeKey = state.activeBookFolder
         ? `reader_mode_s_${state.activeBookFolder}`
@@ -2351,17 +2451,140 @@
     if (file) openNewFile(file);
     e.target.value = "";
   });
+  let isSyncingFolders = false;
+  async function autoSyncWatchedFolders(showAlertIfNone = false) {
+    if (isSyncingFolders) return;
+    isSyncingFolders = true;
+    try {
+      const [allBooks, seriesMetaMap] = await Promise.all([
+        ReaderStorage.getAllBooks(),
+        ReaderStorage.getAllSeriesMeta(),
+      ]);
+      const watched = [];
+      for (const [folderName, meta] of seriesMetaMap.entries()) {
+        if (meta?.folderPath) {
+          watched.push({ folderName, folderPath: meta.folderPath });
+        }
+      }
+      if (!watched.length) return;
+
+      const resp = await fetch("/api/scan_folders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folders: watched }),
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (!data.ok || !Array.isArray(data.files)) return;
+
+      const existingKeys = new Set(
+        allBooks.map((b) => `${b.folder || ""}::${b.fileName}::${b.buffer?.byteLength ?? -1}`)
+      );
+      const existingIds = new Set(allBooks.map((b) => b.id));
+
+      const newFiles = data.files.filter((f) => {
+        const id = `${f.folder}_${f.name}_${f.size}`;
+        const key = `${f.folder}::${f.name}::${f.size}`;
+        return !existingIds.has(id) && !existingKeys.has(key);
+      });
+
+      if (!newFiles.length) {
+        if (showAlertIfNone) {
+          alert(L("المجلد محدّث بالفعل، لا توجد فصول جديدة.", "Folder is up to date; no new chapters found."));
+        }
+        return;
+      }
+
+      els.loadingOverlay.hidden = false;
+      let addedCount = 0;
+
+      for (let i = 0; i < newFiles.length; i++) {
+        const f = newFiles[i];
+        els.loadingText.textContent = L(
+          `اكتشاف تلقائي (${i + 1} / ${newFiles.length}): ${f.name}`,
+          `Auto-discovering (${i + 1} / ${newFiles.length}): ${f.name}`
+        );
+        try {
+          const fileResp = await fetch(`/api/local_file?token=${encodeURIComponent(f.token)}`);
+          if (!fileResp.ok) continue;
+          const buffer = await fileResp.arrayBuffer();
+          const folderName = f.folder || "سلسلة مستوردة";
+          const id = `${folderName}_${f.name}_${f.size}`;
+          const siblings = allBooks.filter((b) => (b.folder || "") === folderName);
+          const inheritedCats = siblings[0]?.categories || [];
+          const hasCustomOrd = siblings.some((b) => typeof b.customOrder === "number");
+          const maxOrd = hasCustomOrd
+            ? Math.max(-1, ...siblings.map((b) => (typeof b.customOrder === "number" ? b.customOrder : -1)))
+            : null;
+
+          const book = await BookEngine.loadBuffer(buffer, f.name);
+          const coverDataUrl = await book.getCoverDataUrl();
+
+          const newRec = {
+            id,
+            fileName: f.name,
+            title: book.title,
+            type: book.type,
+            folder: folderName,
+            categories: inheritedCats.length ? inheritedCats : (book.comicGenres?.length ? book.comicGenres : []),
+            author: book.author || siblings[0]?.author || "",
+            year: book.year || siblings[0]?.year || "",
+            publisher: book.publisher || siblings[0]?.publisher || "",
+            synopsis: book.synopsis || "",
+            buffer,
+            coverDataUrl,
+            totalPages: book.totalPages,
+            lastPage: 0,
+            lastOpened: Date.now(),
+            customOrder: maxOrd !== null ? maxOrd + 1 + addedCount : undefined,
+          };
+          await ReaderStorage.saveBook(newRec);
+          allBooks.push(newRec);
+          book.cleanup();
+          addedCount++;
+        } catch (err) {
+          console.warn("Auto-sync skipped file:", f.name, err);
+        }
+      }
+
+      els.loadingOverlay.hidden = true;
+      if (addedCount > 0) {
+        if (!els.libraryScreen.hidden) {
+          await renderBookshelf();
+        }
+        // Also refresh nextVolumeRecord if user is currently reading a book in an updated series
+        if (state.book && state.bookId && state.activeBookFolder) {
+          const updatedAll = await ReaderStorage.getAllBooks();
+          const siblings = updatedAll
+            .filter((x) => (x.folder || "") === state.activeBookFolder)
+            .sort(compareSiblingsByOrder);
+          const idx = siblings.findIndex((x) => x.id === state.bookId);
+          state.prevVolumeRecord = idx > 0 ? siblings[idx - 1] : null;
+          state.nextVolumeRecord = idx !== -1 && idx + 1 < siblings.length ? siblings[idx + 1] : null;
+          updatePageIndicators();
+        }
+      }
+    } catch {
+      // Ignore background sync errors when offline or in browser-only mode
+    } finally {
+      isSyncingFolders = false;
+    }
+  }
+
   els.addSeriesBtn.addEventListener("click", async () => {
     try {
       const resp = await fetch("/api/pick_folder", { method: "POST" });
       const data = await resp.json();
       if (data.cancelled) return;
       if (!data.ok || !data.files?.length) {
-        alert("لم يتم العثور على ملفات PDF أو EPUB داخل السلسلة المحددة.");
+        alert("لم يتم العثور على ملفات PDF أو EPUB أو CBR/CBZ داخل السلسلة المحددة.");
         return;
       }
 
       els.loadingOverlay.hidden = false;
+      const seriesMetaMap = await ReaderStorage.getAllSeriesMeta();
+      const discoveredFolders = new Map();
+
       for (let i = 0; i < data.files.length; i++) {
         const f = data.files[i];
         els.loadingText.textContent = L(
@@ -2372,6 +2595,9 @@
           const fileResp = await fetch(`/api/local_file?token=${encodeURIComponent(f.token)}`);
           const buffer = await fileResp.arrayBuffer();
           const folderName = f.folder || "سلسلة مستوردة";
+          if (f.folderPath && !discoveredFolders.has(folderName)) {
+            discoveredFolders.set(folderName, f.folderPath);
+          }
           const id = `${folderName}_${f.name}_${f.size}`;
           const existing = await ReaderStorage.getBook(id);
           const book = await BookEngine.loadBuffer(buffer, f.name);
@@ -2380,9 +2606,10 @@
           await ReaderStorage.saveBook({
             id,
             fileName: f.name,
-            title: book.title,
+            title: existing?.title || book.title,
             type: book.type,
             folder: folderName,
+            categories: existing?.categories?.length ? existing.categories : (book.comicGenres?.length ? book.comicGenres : []),
             author: existing?.author || book.author || "",
             year: existing?.year || book.year || "",
             publisher: existing?.publisher || book.publisher || "",
@@ -2392,12 +2619,23 @@
             totalPages: book.totalPages,
             lastPage: existing?.lastPage || 0,
             lastOpened: existing?.lastOpened || Date.now(),
+            customOrder: existing?.customOrder,
           });
           book.cleanup();
         } catch (err) {
           console.warn("Skipped file:", f.name, err);
         }
       }
+
+      for (const [fName, fPath] of discoveredFolders.entries()) {
+        const prevMeta = seriesMetaMap.get(fName) || {};
+        await ReaderStorage.saveSeriesMeta({
+          ...prevMeta,
+          folderName: fName,
+          folderPath: fPath,
+        });
+      }
+
       els.loadingOverlay.hidden = true;
       state.activeFolder = "ALL";
       await renderBookshelf();
@@ -2531,11 +2769,14 @@
         })
       );
       if (oldFolder) {
+        const metaMap = await ReaderStorage.getAllSeriesMeta();
+        const prevMeta = metaMap.get(oldFolder) || {};
         if (finalFolder !== oldFolder) {
           await ReaderStorage.deleteSeriesMeta(oldFolder);
           if (state.activeFolder === oldFolder) state.activeFolder = finalFolder;
         }
         await ReaderStorage.saveSeriesMeta({
+          ...prevMeta,
           folderName: finalFolder,
           coverDataUrl: state.editingSeriesCover || null,
           author,
@@ -2583,7 +2824,7 @@
   });
 
   els.addToSeriesInput.addEventListener("change", async (e) => {
-    const files = Array.from(e.target.files || []).filter((f) => /\.(pdf|epub)$/i.test(f.name));
+    const files = Array.from(e.target.files || []).filter((f) => /\.(pdf|epub|cbr|cbz)$/i.test(f.name));
     const targetFolder = state.addingToSeriesName;
     e.target.value = "";
     if (!files.length || !targetFolder) return;
@@ -2608,7 +2849,7 @@
           title: book.title,
           type: book.type,
           folder: targetFolder,
-          categories: existing?.categories || inheritedCats,
+          categories: existing?.categories?.length ? existing.categories : (inheritedCats.length ? inheritedCats : (book.comicGenres?.length ? book.comicGenres : [])),
           author: existing?.author || book.author || "",
           year: existing?.year || book.year || "",
           publisher: existing?.publisher || book.publisher || "",
@@ -2973,6 +3214,8 @@
       exportedAt: new Date().toISOString(),
       booksMeta: books.map((b) => ({
         id: b.id,
+        title: b.title,
+        customOrder: b.customOrder,
         categories: b.categories || [],
         lastPage: b.lastPage || 0,
         status: b.status || "",
@@ -3261,12 +3504,15 @@
     try {
       const data = JSON.parse(await file.text());
       for (const bm of data.booksMeta || []) {
-        await ReaderStorage.updateBookMeta(bm.id, {
+        const patch = {
           categories: bm.categories || [],
           lastPage: bm.lastPage || 0,
           status: bm.status || "",
           lastOpened: bm.lastOpened || Date.now(),
-        });
+        };
+        if (bm.title) patch.title = bm.title;
+        if (typeof bm.customOrder === "number") patch.customOrder = bm.customOrder;
+        await ReaderStorage.updateBookMeta(bm.id, patch);
       }
       for (const sm of data.seriesMeta || []) {
         await ReaderStorage.saveSeriesMeta(sm);
@@ -3593,5 +3839,7 @@
   updateSoundBtn();
   syncTypoUI();
   setMode(state.mode, true);
-  renderBookshelf();
+  renderBookshelf().then(() => autoSyncWatchedFolders(false));
+  setInterval(() => autoSyncWatchedFolders(false), 15000);
+  window.addEventListener("focus", () => autoSyncWatchedFolders(false));
 })();
