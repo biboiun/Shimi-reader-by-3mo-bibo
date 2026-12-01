@@ -505,6 +505,9 @@
 
   function compareBooks(a, b) {
     const dir = state.sortOrder === "desc" ? -1 : 1;
+    if (state.sortBy === "custom") {
+      return compareSiblingsByOrder(a, b) * dir;
+    }
     if (state.sortBy === "recent") {
       return ((a.lastOpened || 0) - (b.lastOpened || 0)) * dir;
     }
@@ -520,6 +523,17 @@
     return naturalCollator.compare(a.title || a.fileName || "", b.title || b.fileName || "") * dir;
   }
 
+  async function saveCustomOrderList(ordered) {
+    state.sortBy = "custom";
+    state.sortOrder = "asc";
+    localStorage.setItem("reader_sortBy", "custom");
+    localStorage.setItem("reader_sortOrder", "asc");
+    await Promise.all(
+      ordered.map((item, i) => ReaderStorage.updateBookMeta(item.id, { customOrder: i }))
+    );
+    await renderBookshelf();
+  }
+
   async function moveBookOrderInSeries(bookId, directionDelta, currentList) {
     const idx = currentList.findIndex((x) => x.id === bookId);
     if (idx === -1) return;
@@ -530,10 +544,19 @@
     const [moved] = ordered.splice(idx, 1);
     ordered.splice(targetIdx, 0, moved);
 
-    await Promise.all(
-      ordered.map((item, i) => ReaderStorage.updateBookMeta(item.id, { customOrder: i }))
-    );
-    await renderBookshelf();
+    await saveCustomOrderList(ordered);
+  }
+
+  async function moveBookToIndex(fromBookId, toBookId, currentList) {
+    const fromIdx = currentList.findIndex((x) => x.id === fromBookId);
+    const toIdx = currentList.findIndex((x) => x.id === toBookId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+    const ordered = [...currentList];
+    const [moved] = ordered.splice(fromIdx, 1);
+    ordered.splice(toIdx, 0, moved);
+
+    await saveCustomOrderList(ordered);
   }
 
   async function renameChapterInline(b) {
@@ -581,26 +604,57 @@
   /* =========================================================
      LIBRARY / BOOKSHELF (WITH FOLDERS & CATEGORIES)
      ========================================================= */
+  let isDeletingLibraryItem = false;
+  let syncGeneration = 0;
+  const deletedFoldersSession = new Set();
+
   async function deleteSeries(folderName, booksInFolder) {
-    const msg = L(
-      `هل أنت متأكد من حذف سلسلة "${folderName}" وجميع كتبها (${booksInFolder.length} كتاب)؟`,
-      `Delete series "${folderName}" and all ${booksInFolder.length} books inside it?`
-    );
-    if (!confirm(msg)) return;
-    await Promise.all(booksInFolder.map((b) => ReaderStorage.deleteBook(b.id)));
-    await ReaderStorage.deleteSeriesMeta(folderName);
-    if (state.activeFolder === folderName) state.activeFolder = "ALL";
-    renderBookshelf();
+    isDeletingLibraryItem = true;
+    try {
+      const msg = L(
+        `هل أنت متأكد من حذف سلسلة "${folderName}" وجميع كتبها (${booksInFolder.length} كتاب)؟`,
+        `Delete series "${folderName}" and all ${booksInFolder.length} books inside it?`
+      );
+      if (!confirm(msg)) return;
+      syncGeneration++;
+      deletedFoldersSession.add(folderName);
+      // Delete seriesMeta FIRST so any auto-sync stops watching this folder immediately
+      await ReaderStorage.deleteSeriesMeta(folderName);
+      await Promise.all(booksInFolder.map((b) => ReaderStorage.deleteBook(b.id)));
+      if (state.activeFolder === folderName) state.activeFolder = "ALL";
+      await renderBookshelf();
+    } finally {
+      setTimeout(() => { isDeletingLibraryItem = false; }, 600);
+    }
   }
 
   async function deleteSingleBook(bookId, bookTitle) {
-    const msg = L(
-      `هل تريد حذف كتاب "${bookTitle}" من المكتبة؟`,
-      `Delete "${bookTitle}" from your library?`
-    );
-    if (!confirm(msg)) return;
-    await ReaderStorage.deleteBook(bookId);
-    renderBookshelf();
+    isDeletingLibraryItem = true;
+    try {
+      const msg = L(
+        `هل تريد حذف كتاب "${bookTitle}" من المكتبة؟`,
+        `Delete "${bookTitle}" from your library?`
+      );
+      if (!confirm(msg)) return;
+      syncGeneration++;
+      const existingRec = await ReaderStorage.getBook(bookId);
+      if (existingRec?.folder && existingRec.folder !== "كتب فردية") {
+        const metaMap = await ReaderStorage.getAllSeriesMeta();
+        const meta = metaMap.get(existingRec.folder);
+        if (meta?.folderPath && existingRec.fileName) {
+          const ignored = new Set(meta.ignoredFiles || []);
+          ignored.add(existingRec.fileName);
+          await ReaderStorage.saveSeriesMeta({
+            ...meta,
+            ignoredFiles: Array.from(ignored),
+          });
+        }
+      }
+      await ReaderStorage.deleteBook(bookId);
+      await renderBookshelf();
+    } finally {
+      setTimeout(() => { isDeletingLibraryItem = false; }, 600);
+    }
   }
 
   function createBookCard(b) {
@@ -674,9 +728,51 @@
     return card;
   }
 
+  let draggedBookId = null;
+
   function createBookRow(b, siblingList = null, indexInList = -1) {
     const row = document.createElement("div");
     row.className = "book-row-card";
+
+    if (siblingList && siblingList.length > 1) {
+      row.draggable = true;
+      const handle = document.createElement("span");
+      handle.className = "chapter-drag-handle";
+      handle.title = L("اسحب لإعادة الترتيب", "Drag to reorder");
+      handle.textContent = "⋮⋮";
+      handle.addEventListener("click", (e) => e.stopPropagation());
+      row.appendChild(handle);
+
+      row.addEventListener("dragstart", (e) => {
+        draggedBookId = b.id;
+        row.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", b.id);
+      });
+      row.addEventListener("dragend", () => {
+        draggedBookId = null;
+        row.classList.remove("dragging");
+      });
+      row.addEventListener("dragover", (e) => {
+        if (!draggedBookId || draggedBookId === b.id) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        row.classList.add("drag-over");
+      });
+      row.addEventListener("dragleave", () => {
+        row.classList.remove("drag-over");
+      });
+      row.addEventListener("drop", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        row.classList.remove("drag-over");
+        if (draggedBookId && draggedBookId !== b.id) {
+          const fromId = draggedBookId;
+          draggedBookId = null;
+          moveBookToIndex(fromId, b.id, siblingList);
+        }
+      });
+    }
 
     const cover = document.createElement("div");
     cover.className = "book-row-cover";
@@ -1034,7 +1130,7 @@
 
         const stacked = document.createElement("div");
         stacked.className = "books-stacked-list";
-        booksInCat.forEach((b) => stacked.appendChild(createBookRow(b)));
+        booksInCat.forEach((b, idx) => stacked.appendChild(createBookRow(b, booksInCat, idx)));
         group.appendChild(stacked);
         els.foldersContainer.appendChild(group);
       }
@@ -2453,16 +2549,18 @@
   });
   let isSyncingFolders = false;
   async function autoSyncWatchedFolders(showAlertIfNone = false) {
-    if (isSyncingFolders) return;
+    if (isSyncingFolders || isDeletingLibraryItem) return;
     isSyncingFolders = true;
+    const myGen = syncGeneration;
     try {
       const [allBooks, seriesMetaMap] = await Promise.all([
         ReaderStorage.getAllBooks(),
         ReaderStorage.getAllSeriesMeta(),
       ]);
+      if (myGen !== syncGeneration) return;
       const watched = [];
       for (const [folderName, meta] of seriesMetaMap.entries()) {
-        if (meta?.folderPath) {
+        if (meta?.folderPath && !deletedFoldersSession.has(folderName)) {
           watched.push({ folderName, folderPath: meta.folderPath });
         }
       }
@@ -2473,9 +2571,9 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ folders: watched }),
       });
-      if (!resp.ok) return;
+      if (!resp.ok || myGen !== syncGeneration) return;
       const data = await resp.json();
-      if (!data.ok || !Array.isArray(data.files)) return;
+      if (!data.ok || !Array.isArray(data.files) || myGen !== syncGeneration) return;
 
       const existingKeys = new Set(
         allBooks.map((b) => `${b.folder || ""}::${b.fileName}::${b.buffer?.byteLength ?? -1}`)
@@ -2483,6 +2581,10 @@
       const existingIds = new Set(allBooks.map((b) => b.id));
 
       const newFiles = data.files.filter((f) => {
+        if (deletedFoldersSession.has(f.folder)) return false;
+        const meta = seriesMetaMap.get(f.folder);
+        if (!meta?.folderPath) return false;
+        if (Array.isArray(meta.ignoredFiles) && meta.ignoredFiles.includes(f.name)) return false;
         const id = `${f.folder}_${f.name}_${f.size}`;
         const key = `${f.folder}::${f.name}::${f.size}`;
         return !existingIds.has(id) && !existingKeys.has(key);
@@ -2499,16 +2601,25 @@
       let addedCount = 0;
 
       for (let i = 0; i < newFiles.length; i++) {
+        if (myGen !== syncGeneration) break;
         const f = newFiles[i];
+        const folderName = f.folder || "سلسلة مستوردة";
+        if (deletedFoldersSession.has(folderName)) continue;
+
         els.loadingText.textContent = L(
           `اكتشاف تلقائي (${i + 1} / ${newFiles.length}): ${f.name}`,
           `Auto-discovering (${i + 1} / ${newFiles.length}): ${f.name}`
         );
         try {
           const fileResp = await fetch(`/api/local_file?token=${encodeURIComponent(f.token)}`);
-          if (!fileResp.ok) continue;
+          if (!fileResp.ok || myGen !== syncGeneration) continue;
           const buffer = await fileResp.arrayBuffer();
-          const folderName = f.folder || "سلسلة مستوردة";
+          if (myGen !== syncGeneration || deletedFoldersSession.has(folderName)) break;
+
+          // Re-verify the series wasn't deleted while we were reading the file
+          const latestMetaMap = await ReaderStorage.getAllSeriesMeta();
+          if (!latestMetaMap.get(folderName)?.folderPath) continue;
+
           const id = `${folderName}_${f.name}_${f.size}`;
           const siblings = allBooks.filter((b) => (b.folder || "") === folderName);
           const inheritedCats = siblings[0]?.categories || [];
@@ -2519,6 +2630,11 @@
 
           const book = await BookEngine.loadBuffer(buffer, f.name);
           const coverDataUrl = await book.getCoverDataUrl();
+
+          if (myGen !== syncGeneration || deletedFoldersSession.has(folderName)) {
+            book.cleanup();
+            break;
+          }
 
           const newRec = {
             id,
@@ -2548,7 +2664,7 @@
       }
 
       els.loadingOverlay.hidden = true;
-      if (addedCount > 0) {
+      if (addedCount > 0 && myGen === syncGeneration) {
         if (!els.libraryScreen.hidden) {
           await renderBookshelf();
         }
@@ -2628,11 +2744,13 @@
       }
 
       for (const [fName, fPath] of discoveredFolders.entries()) {
+        deletedFoldersSession.delete(fName);
         const prevMeta = seriesMetaMap.get(fName) || {};
         await ReaderStorage.saveSeriesMeta({
           ...prevMeta,
           folderName: fName,
           folderPath: fPath,
+          ignoredFiles: [],
         });
       }
 
@@ -3812,13 +3930,23 @@
   });
 
   let dragCounter = 0;
-  window.addEventListener("dragenter", (e) => { e.preventDefault(); dragCounter++; els.dropOverlay.hidden = false; });
-  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("dragenter", (e) => {
+    if (draggedBookId || !e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    dragCounter++;
+    els.dropOverlay.hidden = false;
+  });
+  window.addEventListener("dragover", (e) => {
+    if (draggedBookId || !e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+  });
   window.addEventListener("dragleave", () => {
+    if (draggedBookId) return;
     dragCounter--;
     if (dragCounter <= 0) { dragCounter = 0; els.dropOverlay.hidden = true; }
   });
   window.addEventListener("drop", (e) => {
+    if (draggedBookId || !e.dataTransfer?.files?.length) return;
     e.preventDefault();
     dragCounter = 0;
     els.dropOverlay.hidden = true;

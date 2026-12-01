@@ -709,8 +709,31 @@ body.has-book.has-thumbs .reader-main {
 .book-row-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.chapter-drag-handle {
+  cursor: grab;
+  color: var(--text-muted);
+  font-size: 16px;
+  font-weight: 700;
+  padding: 4px 2px;
+  user-select: none;
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+.chapter-drag-handle:hover {
+  opacity: 1;
+  color: var(--accent);
+}
+.book-row-card.dragging {
+  opacity: 0.45;
+  border-style: dashed;
+}
+.book-row-card.drag-over {
+  border-top: 3px solid var(--accent);
+  background: rgba(140, 74, 39, 0.08);
 }
 
 .book-card {
