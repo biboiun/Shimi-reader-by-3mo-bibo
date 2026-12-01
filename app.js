@@ -478,6 +478,7 @@
     if (!text) {
       els.ttsPlayBtn.textContent = L("▶ تشغيل", "▶ Play");
       state.ttsPlaying = false;
+      uiAlert(L("هذه الصفحة لا تحتوي على نص مقروء (قد تكون صفحة مصوّرة).", "This page has no readable text (it may be a scanned image)."));
       return;
     }
     state.ttsPlaying = true;
@@ -3217,7 +3218,10 @@
 
   els.introTiktokBtn.addEventListener("click", () => openExternalUrl(els.introTiktokBtn.dataset.url));
   els.introKofiBtn.addEventListener("click", () => openExternalUrl(els.introKofiBtn.dataset.url));
-  els.closeIntroBtn.addEventListener("click", () => { els.introModal.hidden = true; });
+  els.closeIntroBtn.addEventListener("click", () => {
+    localStorage.setItem("shimi_intro_seen", "1");
+    els.introModal.hidden = true;
+  });
 
   // Book Converter (PDF <-> EPUB)
   let convSource = null; // { buffer, fileName, type }
@@ -4256,7 +4260,8 @@
       const btn = document.createElement("button");
       btn.className = `mobile-sheet-item ${it.active ? "active-toggle" : ""}`;
       btn.innerHTML = `<span class="ms-icon">${it.icon}</span><span>${it.label}</span>`;
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
         closeMobileSheet();
         it.onClick();
       });
@@ -4404,6 +4409,9 @@
   };
 
   // Init
+  if (els.introModal) {
+    els.introModal.hidden = localStorage.getItem("shimi_intro_seen") === "1";
+  }
   if (window.ShimiPlatform?.isAndroid?.() && els.shortcutsBtn) {
     els.shortcutsBtn.hidden = true;
   }

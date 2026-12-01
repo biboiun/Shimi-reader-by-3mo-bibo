@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -16,6 +17,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.Toast
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -504,14 +506,14 @@ class MainActivity : AppCompatActivity() {
         notifyDeviceTypeToWeb()
     }
 
-    private fun initTts() {
+    private fun initTts(enginePackage: String? = null) {
         try {
             tts?.shutdown()
         } catch (_: Exception) {}
         ttsReady = false
-        tts = TextToSpeech(this) { status ->
-            ttsReady = (status == TextToSpeech.SUCCESS)
-            if (ttsReady) {
+        val listener = TextToSpeech.OnInitListener { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                ttsReady = true
                 try {
                     tts?.setAudioAttributes(
                         AudioAttributes.Builder()
@@ -536,8 +538,23 @@ class MainActivity : AppCompatActivity() {
                     pendingTtsRequest = null
                     speakText(pText, pLang, pRate)
                 }
+            } else if (enginePackage == null) {
+                // Fallback explicitly to Google Speech Services on Xiaomi/MIUI devices
+                runOnUiThread { initTts("com.google.android.tts") }
+            } else {
+                runOnUiThread {
+                    if (pendingTtsRequest != null) {
+                        pendingTtsRequest = null
+                        Toast.makeText(
+                            this,
+                            "لم يتم العثور على محرك القراءة الصوتية (فعّل Google Speech Services من الإعدادات)",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
             }
         }
+        tts = if (enginePackage != null) TextToSpeech(this, listener, enginePackage) else TextToSpeech(this, listener)
     }
 
     private fun selectBestTtsLocale(engine: TextToSpeech, lang: String) {
@@ -588,9 +605,18 @@ class MainActivity : AppCompatActivity() {
             engine.setSpeechRate(rate.coerceIn(0.5f, 2.5f))
             val baseId = "shimi_tts_${System.currentTimeMillis()}"
             lastTtsUtteranceId = "${baseId}_${chunks.size - 1}"
+            val params = Bundle().apply {
+                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+            }
+            var anyError = false
             chunks.forEachIndexed { idx, chunk ->
                 val mode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                engine.speak(chunk, mode, null, "${baseId}_$idx")
+                val res = engine.speak(chunk, mode, params, "${baseId}_$idx")
+                if (res == TextToSpeech.ERROR) anyError = true
+            }
+            if (anyError) {
+                Toast.makeText(this, "تعذر تشغيل الصوت — تأكد من تثبيت بيانات لغة النطق في إعدادات الهاتف", Toast.LENGTH_LONG).show()
             }
         }
     }

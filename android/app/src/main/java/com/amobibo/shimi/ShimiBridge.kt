@@ -126,8 +126,8 @@ class ShimiBridge(
     }
 
     @JavascriptInterface
-    fun ttsSpeak(text: String, lang: String, rate: Float) {
-        activity.speakText(text, lang, rate)
+    fun ttsSpeak(text: String, lang: String, rate: Double) {
+        activity.speakText(text, lang, rate.toFloat())
     }
 
     @JavascriptInterface
