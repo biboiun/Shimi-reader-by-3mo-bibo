@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('index.html', '.'), ('styles.css', '.'), ('i18n.js', '.'), ('app.js', '.'), ('readers.js', '.'), ('converter.js', '.'), ('storage.js', '.'), ('vendor', 'vendor'), ('assets', 'assets')]
+datas = [('index.html', '.'), ('styles.css', '.'), ('mobile.css', '.'), ('platform.js', '.'), ('i18n.js', '.'), ('app.js', '.'), ('readers.js', '.'), ('converter.js', '.'), ('storage.js', '.'), ('vendor', 'vendor'), ('assets', 'assets')]
 binaries = []
 hiddenimports = []
 tmp_ret = collect_all('webview')

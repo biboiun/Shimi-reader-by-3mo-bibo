@@ -1,6 +1,6 @@
 # Shimi v0.3.1
 
-**Shimi** is a lightweight desktop & web reader for **EPUB, PDF, CBR, and CBZ** — built for books, light novels, manga, and comics with bilingual **Arabic / English** UI support.
+**Shimi** is a lightweight cross-platform reader for **Windows, Web, and Android (Phones, Tablets & Foldables)** supporting **EPUB, PDF, CBR, and CBZ** — built for books, light novels, manga, and comics with bilingual **Arabic / English** UI support.
 
 ## Features
 
@@ -45,6 +45,18 @@ pip install pyinstaller
 python -m PyInstaller --noconfirm Shimi.spec
 ```
 The compiled application will be generated in `dist/Shimi/Shimi.exe` (one-directory mode with UPX disabled to minimize antivirus false positives).
+
+## Android App (Phones, Tablets & Foldables)
+
+The native Kotlin Android wrapper lives in the [`android/`](./android) folder and shares the exact same reader engine with native Android bridges for:
+- **Phones, Tablets & Foldables:** Mobile Bottom Sheet, touch Pinch-to-Zoom, fast GPU 2D page slide, touch magnifying lens, touch drag-to-reorder, and **Jetpack WindowManager** hinge/posture adaptation (`Book` & `Tabletop` modes on Galaxy Z Fold / Pixel Fold).
+- **Auto-Synced Folders (SAF):** Persistent folder access with automatic discovery of newly added chapters.
+- **Native CBR (RAR4/RAR5/7z) Extractor:** Single-pass archive extraction via `7-Zip-JBinding-4Android` with `ComicInfo.xml` support.
+- **Native Android TTS & File Export:** Uses Android `TextToSpeech`, `Open With Shimi` intent filters, and SAF document export.
+
+### Building the Android APK
+- **GitHub Actions (No setup needed):** Go to the **Actions** tab → **Build Shimi Android APK** → download the generated `Shimi-v0.3.1-Android-APK` artifact.
+- **Android Studio:** Open the `android/` directory and select **Build → Build APK(s)**.
 
 ## Antivirus / SmartScreen Note
 

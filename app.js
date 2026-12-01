@@ -188,6 +188,17 @@
     progressSlider: $("progressSlider"),
     progressPct: $("progressPct"),
     dropOverlay: $("dropOverlay"),
+    mobileMenuBtn: $("mobileMenuBtn"),
+    mobileMenuSheet: $("mobileMenuSheet"),
+    mobileSheetBackdrop: $("mobileSheetBackdrop"),
+    mobileSheetGrid: $("mobileSheetGrid"),
+    customDialogModal: $("customDialogModal"),
+    customDialogTitle: $("customDialogTitle"),
+    customDialogMsg: $("customDialogMsg"),
+    customDialogInput: $("customDialogInput"),
+    closeCustomDialogBtn: $("closeCustomDialogBtn"),
+    customDialogCancelBtn: $("customDialogCancelBtn"),
+    customDialogOkBtn: $("customDialogOkBtn"),
   };
 
   const state = {
@@ -260,8 +271,50 @@
     document.body.classList.remove("theme-light", "theme-sepia", "theme-dark", "theme-amoled");
     document.body.classList.add(`theme-${theme}`);
     els.themeDots.forEach((dot) => dot.classList.toggle("active", dot.dataset.theme === theme));
+    window.ShimiPlatform?.setSystemTheme(theme);
     if (state.book?.type === "pdf") refreshCurrentView();
   }
+
+  /* Custom In-App Dialogs (Mobile & Desktop Friendly) */
+  function showCustomDialog({ title, message, showInput = false, defaultValue = "", showCancel = true }) {
+    return new Promise((resolve) => {
+      if (!els.customDialogModal) {
+        if (showInput) resolve(prompt(message, defaultValue));
+        else if (showCancel) resolve(confirm(message));
+        else { alert(message); resolve(true); }
+        return;
+      }
+      els.customDialogTitle.textContent = title || L("تنبيه", "Notice");
+      els.customDialogMsg.textContent = message || "";
+      els.customDialogInput.hidden = !showInput;
+      els.customDialogInput.value = defaultValue || "";
+      els.customDialogCancelBtn.hidden = !showCancel;
+      els.customDialogModal.hidden = false;
+      if (showInput) setTimeout(() => els.customDialogInput.focus(), 60);
+
+      const cleanup = (result) => {
+        els.customDialogModal.hidden = true;
+        els.customDialogOkBtn.removeEventListener("click", onOk);
+        els.customDialogCancelBtn.removeEventListener("click", onCancel);
+        els.closeCustomDialogBtn.removeEventListener("click", onCancel);
+        els.customDialogInput.removeEventListener("keydown", onKey);
+        resolve(result);
+      };
+      const onOk = () => cleanup(showInput ? els.customDialogInput.value : true);
+      const onCancel = () => cleanup(showInput ? null : false);
+      const onKey = (e) => {
+        if (e.key === "Enter") onOk();
+        else if (e.key === "Escape") onCancel();
+      };
+      els.customDialogOkBtn.addEventListener("click", onOk);
+      els.customDialogCancelBtn.addEventListener("click", onCancel);
+      els.closeCustomDialogBtn.addEventListener("click", onCancel);
+      if (showInput) els.customDialogInput.addEventListener("keydown", onKey);
+    });
+  }
+  const uiConfirm = (message, title = L("تأكيد", "Confirm")) => showCustomDialog({ title, message, showCancel: true });
+  const uiPrompt = (message, defaultValue = "", title = L("تعديل", "Edit")) => showCustomDialog({ title, message, showInput: true, defaultValue, showCancel: true });
+  const uiAlert = (message, title = L("تنبيه", "Notice")) => showCustomDialog({ title, message, showCancel: false });
 
   function updateSoundBtn() {
     els.soundBtn.textContent = PaperSound.enabled ? "🔊" : "🔇";
@@ -406,17 +459,21 @@
 
   function stopTts() {
     state.ttsPlaying = false;
-    window.speechSynthesis?.cancel();
+    if (window.ShimiPlatform) window.ShimiPlatform.ttsStop();
+    else window.speechSynthesis?.cancel();
     els.ttsPlayBtn.textContent = L("▶ تشغيل", "▶ Play");
     els.ttsBtn.classList.remove("active-toggle");
   }
 
   async function speakCurrentPage() {
-    if (!state.book || !window.speechSynthesis) {
-      alert(L("المتصفح لا يدعم القراءة الصوتية.", "Speech synthesis is not supported."));
+    const supported = window.ShimiPlatform ? window.ShimiPlatform.ttsSupported() : Boolean(window.speechSynthesis);
+    if (!state.book || !supported) {
+      uiAlert(L("الجهاز لا يدعم القراءة الصوتية.", "Speech synthesis is not supported."));
       return;
     }
-    window.speechSynthesis.cancel();
+    if (window.ShimiPlatform) window.ShimiPlatform.ttsStop();
+    else window.speechSynthesis?.cancel();
+
     const text = await state.book.getPageText(state.currentPage);
     if (!text) {
       els.ttsPlayBtn.textContent = L("▶ تشغيل", "▶ Play");
@@ -427,11 +484,9 @@
     els.ttsPlayBtn.textContent = L("⏸ إيقاف مؤقت", "⏸ Pause");
     els.ttsBtn.classList.add("active-toggle");
 
-    const utter = new SpeechSynthesisUtterance(text);
     const hasArabic = /[\u0600-\u06FF]/.test(text);
-    utter.lang = hasArabic ? "ar-SA" : "en-US";
-    utter.rate = state.ttsRate;
-    utter.onend = () => {
+    const lang = hasArabic ? "ar-SA" : "en-US";
+    const onEnd = () => {
       if (!state.ttsPlaying) return;
       if (els.ttsAutoNext.checked && state.currentPage + 1 < state.book.totalPages) {
         if (state.mode === "flip") turnPage(1).then(() => speakCurrentPage());
@@ -443,7 +498,16 @@
         stopTts();
       }
     };
-    window.speechSynthesis.speak(utter);
+
+    if (window.ShimiPlatform) {
+      window.ShimiPlatform.ttsSpeak(text, lang, state.ttsRate, onEnd);
+    } else {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = lang;
+      utter.rate = state.ttsRate;
+      utter.onend = onEnd;
+      window.speechSynthesis.speak(utter);
+    }
   }
 
   /* =========================================================
@@ -564,7 +628,7 @@
       "اكتب الاسم الجديد للفصل / الكتاب:",
       "Enter new chapter / book display name:"
     );
-    const nextTitle = prompt(promptMsg, b.title || b.fileName || "");
+    const nextTitle = await uiPrompt(promptMsg, b.title || b.fileName || "", L("تغيير الاسم", "Rename"));
     if (nextTitle === null) return;
     const trimmed = nextTitle.trim();
     if (!trimmed || trimmed === b.title) return;
@@ -615,7 +679,7 @@
         `هل أنت متأكد من حذف سلسلة "${folderName}" وجميع كتبها (${booksInFolder.length} كتاب)؟`,
         `Delete series "${folderName}" and all ${booksInFolder.length} books inside it?`
       );
-      if (!confirm(msg)) return;
+      if (!(await uiConfirm(msg, L("حذف السلسلة", "Delete Series")))) return;
       syncGeneration++;
       deletedFoldersSession.add(folderName);
       // Delete seriesMeta FIRST so any auto-sync stops watching this folder immediately
@@ -635,7 +699,7 @@
         `هل تريد حذف كتاب "${bookTitle}" من المكتبة؟`,
         `Delete "${bookTitle}" from your library?`
       );
-      if (!confirm(msg)) return;
+      if (!(await uiConfirm(msg, L("حذف الكتاب", "Delete Book")))) return;
       syncGeneration++;
       const existingRec = await ReaderStorage.getBook(bookId);
       if (existingRec?.folder && existingRec.folder !== "كتب فردية") {
@@ -736,11 +800,46 @@
 
     if (siblingList && siblingList.length > 1) {
       row.draggable = true;
+      row.dataset.bookId = b.id;
       const handle = document.createElement("span");
       handle.className = "chapter-drag-handle";
       handle.title = L("اسحب لإعادة الترتيب", "Drag to reorder");
       handle.textContent = "⋮⋮";
       handle.addEventListener("click", (e) => e.stopPropagation());
+
+      // Touch drag-to-reorder for Mobile / Tablet / Foldable
+      let touchHoverRow = null;
+      handle.addEventListener("touchstart", (e) => {
+        e.stopPropagation();
+        draggedBookId = b.id;
+        row.classList.add("dragging");
+      }, { passive: true });
+      handle.addEventListener("touchmove", (e) => {
+        if (!draggedBookId) return;
+        e.preventDefault();
+        const t = e.touches[0];
+        const target = document.elementFromPoint(t.clientX, t.clientY)?.closest(".book-row-card");
+        if (touchHoverRow && touchHoverRow !== target) touchHoverRow.classList.remove("drag-over");
+        if (target && target !== row && target.dataset.bookId) {
+          target.classList.add("drag-over");
+          touchHoverRow = target;
+        }
+      }, { passive: false });
+      handle.addEventListener("touchend", () => {
+        row.classList.remove("dragging");
+        if (touchHoverRow) {
+          touchHoverRow.classList.remove("drag-over");
+          const targetId = touchHoverRow.dataset.bookId;
+          touchHoverRow = null;
+          if (targetId && draggedBookId && targetId !== draggedBookId) {
+            const fromId = draggedBookId;
+            draggedBookId = null;
+            moveBookToIndex(fromId, targetId, siblingList);
+            return;
+          }
+        }
+        draggedBookId = null;
+      });
       row.appendChild(handle);
 
       row.addEventListener("dragstart", (e) => {
@@ -1476,6 +1575,7 @@
     if (els.modeWebtoonBtn) els.modeWebtoonBtn.hidden = true;
     state.focusMode = false;
     stopTts();
+    window.ShimiPlatform?.setKeepScreenOn(false);
     document.body.classList.remove("has-book", "has-thumbs", "focus-mode", "focus-reveal");
     els.focusModeBtn.classList.remove("active-toggle");
     els.focusModeBtn.hidden = true;
@@ -1636,6 +1736,7 @@
     state.annotations = await ReaderStorage.getAnnotations(id);
 
     document.body.classList.add("has-book");
+    window.ShimiPlatform?.setKeepScreenOn(true);
     els.libraryScreen.hidden = true;
     els.libraryBtn.hidden = false;
     els.pageBadge.hidden = false;
@@ -2123,14 +2224,24 @@
     if (!spread.solo) tasks.push(state.book.renderPage(spread.left, els.slotLeft, opts));
     await Promise.all(tasks);
 
-    // Smart background pre-rendering for PDF & Comics
+    // Smart background pre-rendering for PDF & Comics (deferred so UI thread stays 60fps)
     if (state.book.preRender) {
       const step = spread.step;
-      state.book.preRender(spread.base + step, opts);
-      state.book.preRender(spread.base + step + 1, opts);
-      state.book.preRender(spread.base - 1, opts);
-      state.book.preRender(spread.base - 2, opts);
+      const isLite = isLiteFlipDevice();
+      setTimeout(() => {
+        if (!state.book) return;
+        state.book.preRender(spread.base + step, opts);
+        if (!isLite) {
+          state.book.preRender(spread.base + step + 1, opts);
+          state.book.preRender(spread.base - 1, opts);
+          state.book.preRender(spread.base - 2, opts);
+        }
+      }, 60);
     }
+  }
+
+  function isLiteFlipDevice() {
+    return Boolean(window.ShimiPlatform?.isAndroid?.()) || window.innerWidth <= 900;
   }
 
   async function prepareFlipSheet(deltaDirection) {
@@ -2159,6 +2270,12 @@
 
     const nextBase = getNextSpreadBase(state.currentPage, deltaDirection);
     if (nextBase < 0 || nextBase >= state.book.totalPages) return null;
+
+    // On mobile/Android phones, skip heavy 3D triple-render and use fast GPU 2D slide
+    if (isLiteFlipDevice()) {
+      const slideSign = (dir === "rtl" ? 1 : -1) * (deltaDirection > 0 ? 1 : -1);
+      return { nextBase, targetDeg: 0, liteSlide: true, slideSign };
+    }
 
     if (state.book?.ensurePageMeta) {
       await Promise.all([
@@ -2239,6 +2356,28 @@
     }
 
     PaperSound.play();
+    if (prep.liteSlide) {
+      const baseEl = els.bookFrame.querySelector(".book-pages-base");
+      if (baseEl) {
+        baseEl.style.transition = "transform 0.13s ease-out, opacity 0.13s ease-out";
+        baseEl.style.transform = `translate3d(${prep.slideSign * 26}px, 0, 0)`;
+        baseEl.style.opacity = "0.25";
+        await new Promise((r) => setTimeout(r, 130));
+      }
+      state.currentPage = prep.nextBase;
+      await paintCurrentSpread();
+      if (baseEl) {
+        baseEl.style.transition = "none";
+        baseEl.style.transform = `translate3d(${-prep.slideSign * 22}px, 0, 0)`;
+        void baseEl.offsetWidth;
+        baseEl.style.transition = "transform 0.16s ease-out, opacity 0.16s ease-out";
+        baseEl.style.transform = "translate3d(0, 0, 0)";
+        baseEl.style.opacity = "1";
+      }
+      state.isFlipping = false;
+      updatePageIndicators();
+      return;
+    }
     if (prep.fadeOnly) {
       els.bookFrame.classList.add("is-fading");
       await new Promise((r) => setTimeout(r, 110));
@@ -2318,6 +2457,31 @@
       if (!dragState.prepared) {
         state.isFlipping = false;
         dragState = null;
+        return;
+      }
+      if (dragState.prepared.liteSlide) {
+        const prep = dragState.prepared;
+        dragState = null;
+        PaperSound.play();
+        const baseEl = els.bookFrame.querySelector(".book-pages-base");
+        if (baseEl) {
+          baseEl.style.transition = "transform 0.13s ease-out, opacity 0.13s ease-out";
+          baseEl.style.transform = `translate3d(${prep.slideSign * 26}px, 0, 0)`;
+          baseEl.style.opacity = "0.25";
+          await new Promise((r) => setTimeout(r, 130));
+        }
+        state.currentPage = prep.nextBase;
+        await paintCurrentSpread();
+        if (baseEl) {
+          baseEl.style.transition = "none";
+          baseEl.style.transform = `translate3d(${-prep.slideSign * 22}px, 0, 0)`;
+          void baseEl.offsetWidth;
+          baseEl.style.transition = "transform 0.16s ease-out, opacity 0.16s ease-out";
+          baseEl.style.transform = "translate3d(0, 0, 0)";
+          baseEl.style.opacity = "1";
+        }
+        state.isFlipping = false;
+        updatePageIndicators();
         return;
       }
       if (dragState.prepared.fadeOnly) {
@@ -2524,8 +2688,8 @@
     btn.addEventListener("click", () => saveHighlight(btn.dataset.color));
   });
 
-  els.addNoteBtn.addEventListener("click", () => {
-    const note = prompt("اكتب ملاحظتك على النص المحدد:");
+  els.addNoteBtn.addEventListener("click", async () => {
+    const note = await uiPrompt(L("اكتب ملاحظتك على النص المحدد:", "Write a note for the selected text:"), "", L("إضافة ملاحظة", "Add Note"));
     if (note !== null && note.trim()) {
       saveHighlight("yellow", note.trim());
     }
@@ -2566,14 +2730,19 @@
       }
       if (!watched.length) return;
 
-      const resp = await fetch("/api/scan_folders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folders: watched }),
-      });
-      if (!resp.ok || myGen !== syncGeneration) return;
-      const data = await resp.json();
-      if (!data.ok || !Array.isArray(data.files) || myGen !== syncGeneration) return;
+      const resp = window.ShimiPlatform
+        ? await window.ShimiPlatform.scanFolders(watched)
+        : await (async () => {
+            const r = await fetch("/api/scan_folders", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ folders: watched }),
+            });
+            return r.ok ? await r.json() : { ok: false, files: [] };
+          })();
+      if (myGen !== syncGeneration) return;
+      const data = resp;
+      if (!data || !data.ok || !Array.isArray(data.files) || myGen !== syncGeneration) return;
 
       const existingKeys = new Set(
         allBooks.map((b) => `${b.folder || ""}::${b.fileName}::${b.buffer?.byteLength ?? -1}`)
@@ -2592,7 +2761,7 @@
 
       if (!newFiles.length) {
         if (showAlertIfNone) {
-          alert(L("المجلد محدّث بالفعل، لا توجد فصول جديدة.", "Folder is up to date; no new chapters found."));
+          uiAlert(L("المجلد محدّث بالفعل، لا توجد فصول جديدة.", "Folder is up to date; no new chapters found."));
         }
         return;
       }
@@ -2611,9 +2780,13 @@
           `Auto-discovering (${i + 1} / ${newFiles.length}): ${f.name}`
         );
         try {
-          const fileResp = await fetch(`/api/local_file?token=${encodeURIComponent(f.token)}`);
-          if (!fileResp.ok || myGen !== syncGeneration) continue;
-          const buffer = await fileResp.arrayBuffer();
+          const buffer = window.ShimiPlatform
+            ? await window.ShimiPlatform.readLocalFileBuffer(f.token)
+            : await (async () => {
+                const fr = await fetch(`/api/local_file?token=${encodeURIComponent(f.token)}`);
+                if (!fr.ok) throw new Error("read failed");
+                return await fr.arrayBuffer();
+              })();
           if (myGen !== syncGeneration || deletedFoldersSession.has(folderName)) break;
 
           // Re-verify the series wasn't deleted while we were reading the file
@@ -2689,11 +2862,12 @@
 
   els.addSeriesBtn.addEventListener("click", async () => {
     try {
-      const resp = await fetch("/api/pick_folder", { method: "POST" });
-      const data = await resp.json();
+      const data = window.ShimiPlatform
+        ? await window.ShimiPlatform.pickFolder()
+        : await (await fetch("/api/pick_folder", { method: "POST" })).json();
       if (data.cancelled) return;
       if (!data.ok || !data.files?.length) {
-        alert("لم يتم العثور على ملفات PDF أو EPUB أو CBR/CBZ داخل السلسلة المحددة.");
+        uiAlert("لم يتم العثور على ملفات PDF أو EPUB أو CBR/CBZ داخل السلسلة المحددة.");
         return;
       }
 
@@ -2708,8 +2882,9 @@
           `Importing (${i + 1} / ${data.files.length}): ${f.name}`
         );
         try {
-          const fileResp = await fetch(`/api/local_file?token=${encodeURIComponent(f.token)}`);
-          const buffer = await fileResp.arrayBuffer();
+          const buffer = window.ShimiPlatform
+            ? await window.ShimiPlatform.readLocalFileBuffer(f.token)
+            : await (await fetch(`/api/local_file?token=${encodeURIComponent(f.token)}`)).arrayBuffer();
           const folderName = f.folder || "سلسلة مستوردة";
           if (f.folderPath && !discoveredFolders.has(folderName)) {
             discoveredFolders.set(folderName, f.folderPath);
@@ -2802,6 +2977,7 @@
   els.closeCatModalBtn.addEventListener("click", () => { els.categoryModal.hidden = true; });
   els.cancelCatBtn.addEventListener("click", () => { els.categoryModal.hidden = true; });
   async function translateWebText(text, targetLang = "ar") {
+    if (window.ShimiPlatform) return await window.ShimiPlatform.translateText(text, targetLang);
     const resp = await fetch("/api/translate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2817,8 +2993,9 @@
     els.fetchStatusLabel.textContent = L("جاري البحث على الإنترنت...", "Searching online...");
     try {
       const btype = els.fetchTypeSelect.value;
-      const resp = await fetch(`/api/fetch_genres?q=${encodeURIComponent(q)}&type=${encodeURIComponent(btype)}`);
-      const data = await resp.json();
+      const data = window.ShimiPlatform
+        ? await window.ShimiPlatform.fetchGenres(q, btype)
+        : await (await fetch(`/api/fetch_genres?q=${encodeURIComponent(q)}&type=${encodeURIComponent(btype)}`)).json();
       if (!data.ok) {
         els.fetchStatusLabel.textContent = L("لم يتم العثور على تصنيفات مطابقة.", "No matching info found.");
       } else {
@@ -2996,6 +3173,10 @@
 
   // Intro Welcome Modal (Amo Bibo)
   function openExternalUrl(url) {
+    if (window.ShimiPlatform) {
+      window.ShimiPlatform.openExternalUrl(url);
+      return;
+    }
     fetch("/api/open_url", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -3021,12 +3202,13 @@
 
   async function saveConvertedBlobNative(blob, outName) {
     try {
-      const resp = await fetch(`/api/save_file?name=${encodeURIComponent(outName)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: blob,
-      });
-      const data = await resp.json();
+      const data = window.ShimiPlatform
+        ? await window.ShimiPlatform.saveFile(outName, blob)
+        : await (await fetch(`/api/save_file?name=${encodeURIComponent(outName)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/octet-stream" },
+            body: blob,
+          })).json();
       if (data.ok) return { ok: true, path: data.path };
       if (data.cancelled) return { ok: false, cancelled: true };
     } catch {
@@ -3290,12 +3472,23 @@
   els.focusModeBtn.addEventListener("click", () => {
     state.focusMode = !state.focusMode;
     document.body.classList.toggle("focus-mode", state.focusMode);
+    document.body.classList.remove("focus-reveal");
     els.focusModeBtn.classList.toggle("active-toggle", state.focusMode);
+    window.ShimiPlatform?.setImmersiveMode(state.focusMode);
   });
   window.addEventListener("mousemove", (e) => {
     if (!state.focusMode) return;
     const nearEdge = e.clientY < 64 || e.clientY > window.innerHeight - 54;
     document.body.classList.toggle("focus-reveal", nearEdge);
+  });
+  // Allow tapping center of screen to reveal/hide bars in Focus Mode on mobile/tablet
+  els.readerMain.addEventListener("click", (e) => {
+    if (!state.focusMode || !state.book) return;
+    const rect = els.readerMain.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+    if (relX > 0.28 && relX < 0.72) {
+      document.body.classList.toggle("focus-reveal");
+    }
   });
 
   els.nextVolBtn.addEventListener("click", () => {
@@ -3344,9 +3537,14 @@
       customGenres: state.customGenres,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    const outName = `BookReader_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    if (window.ShimiPlatform?.isAndroid?.()) {
+      await saveConvertedBlobNative(blob, outName);
+      return;
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `BookReader_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = outName;
     a.click();
     URL.revokeObjectURL(a.href);
   });
@@ -3650,18 +3848,20 @@
     e.target.value = "";
   });
 
-  // Server Auto-Shutdown Heartbeat
-  function sendPing() {
-    fetch("/api/ping", { cache: "no-store" }).catch(() => {});
+  // Server Auto-Shutdown Heartbeat (Desktop/Browser only, skipped on Android)
+  if (!window.ShimiPlatform?.isAndroid?.()) {
+    function sendPing() {
+      fetch("/api/ping", { cache: "no-store" }).catch(() => {});
+    }
+    sendPing();
+    setInterval(sendPing, 10000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) sendPing();
+    });
+    window.addEventListener("pagehide", () => {
+      navigator.sendBeacon?.("/api/bye");
+    });
   }
-  sendPing();
-  setInterval(sendPing, 10000);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) sendPing();
-  });
-  window.addEventListener("pagehide", () => {
-    navigator.sendBeacon?.("/api/bye");
-  });
 
   els.modeScrollBtn.addEventListener("click", () => setMode("scroll"));
   els.modeFlipBtn.addEventListener("click", () => setMode("flip"));
@@ -3764,7 +3964,7 @@
     updatePageIndicators();
   });
 
-  els.exportNotesBtn.addEventListener("click", () => {
+  els.exportNotesBtn.addEventListener("click", async () => {
     if (!state.book || !state.annotations.length) return;
     const lines = [`# ملاحظات وعلامات: ${state.book.title}`, ""];
     for (const ann of [...state.annotations].sort((a, b) => a.pageIndex - b.pageIndex)) {
@@ -3775,9 +3975,14 @@
       }
     }
     const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const safeName = `${(state.book.title || "book").replace(/[\x5c/:*?<>|\x22]+/g, "_").slice(0, 60)}_notes.md`;
+    if (window.ShimiPlatform?.isAndroid?.()) {
+      await saveConvertedBlobNative(blob, safeName);
+      return;
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${state.book.title}_notes.md`;
+    a.download = safeName;
     a.click();
     URL.revokeObjectURL(a.href);
   });
@@ -3821,7 +4026,14 @@
     const num = parseInt(els.progressSlider.value, 10);
     if (Number.isFinite(num)) goToPage(num - 1);
   });
+  let androidImmersiveOn = false;
   els.fullscreenBtn.addEventListener("click", () => {
+    if (window.ShimiPlatform?.isAndroid?.()) {
+      androidImmersiveOn = !androidImmersiveOn;
+      window.ShimiPlatform.setImmersiveMode(androidImmersiveOn);
+      els.fullscreenBtn.classList.toggle("active-toggle", androidImmersiveOn);
+      return;
+    }
     if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
     else document.exitFullscreen().catch(() => {});
   });
@@ -3960,7 +4172,218 @@
     resizeTimer = setTimeout(() => { if (state.book) refreshCurrentView(); }, 180);
   });
 
+  // =========================================================
+  // MOBILE BOTTOM SHEET, TOUCH GESTURES, FOLDABLE & ANDROID HOOKS
+  // =========================================================
+  function closeMobileSheet() {
+    if (els.mobileMenuSheet) els.mobileMenuSheet.hidden = true;
+    if (els.mobileSheetBackdrop) els.mobileSheetBackdrop.hidden = true;
+  }
+
+  function openMobileSheet() {
+    if (!els.mobileMenuSheet || !els.mobileSheetGrid) return;
+    els.mobileSheetGrid.innerHTML = "";
+    const hasBook = Boolean(state.book);
+    const items = [];
+
+    if (hasBook) {
+      items.push(
+        { icon: "🔍+", label: L("تكبير", "Zoom In"), onClick: () => adjustBookZoom(1) },
+        { icon: "🔍−", label: L("تصغير", "Zoom Out"), onClick: () => adjustBookZoom(-1) },
+        { icon: "🔎", label: L("عدسة التكبير", "Magnifier"), active: state.magnifierOn, onClick: () => setMagnifier(!state.magnifierOn) },
+        { icon: "☀️", label: L("راحة العين", "Eye Care"), onClick: () => { els.eyeCarePanel.hidden = false; } },
+        { icon: "👁️", label: L("وضع التركيز", "Focus Mode"), active: state.focusMode, onClick: () => els.focusModeBtn.click() }
+      );
+      if (state.book.type === "pdf" || state.book.isComic) {
+        items.push(
+          { icon: "✂️", label: L("قص الهوامش", "Auto-Crop"), active: state.autoCrop, onClick: () => els.pdfCropBtn.click() },
+          { icon: "📷", label: L("حفظ الصفحة", "Save Page"), onClick: () => els.exportPageBtn.click() }
+        );
+      }
+      if (!state.book.isComic) {
+        items.push({ icon: "🗣️", label: L("قراءة صوتية", "Read Aloud"), active: state.ttsPlaying, onClick: () => { els.ttsPanel.hidden = false; } });
+      }
+      items.push({
+        icon: "⇄",
+        label: L("اتجاه القراءة", "Direction"),
+        onClick: () => {
+          const order = ["auto", "rtl", "ltr"];
+          const next = order[(order.indexOf(state.dirSetting) + 1) % order.length];
+          state.dirSetting = next;
+          els.dirSelect.value = next;
+          refreshCurrentView();
+        },
+      });
+    }
+
+    items.push(
+      {
+        icon: "🎨",
+        label: L("تغيير المظهر", "Cycle Theme"),
+        onClick: () => {
+          const themes = ["light", "sepia", "dark", "amoled"];
+          applyTheme(themes[(themes.indexOf(state.theme) + 1) % themes.length]);
+        },
+      },
+      { icon: "📊", label: L("الإحصائيات", "Stats"), onClick: () => els.statsBtn.click() },
+      { icon: "⛶", label: L("ملء الشاشة", "Fullscreen"), onClick: () => els.fullscreenBtn.click() }
+    );
+
+    for (const it of items) {
+      const btn = document.createElement("button");
+      btn.className = `mobile-sheet-item ${it.active ? "active-toggle" : ""}`;
+      btn.innerHTML = `<span class="ms-icon">${it.icon}</span><span>${it.label}</span>`;
+      btn.addEventListener("click", () => {
+        closeMobileSheet();
+        it.onClick();
+      });
+      els.mobileSheetGrid.appendChild(btn);
+    }
+    els.mobileSheetBackdrop.hidden = false;
+    els.mobileMenuSheet.hidden = false;
+  }
+
+  if (els.mobileMenuBtn) els.mobileMenuBtn.addEventListener("click", openMobileSheet);
+  if (els.mobileSheetBackdrop) els.mobileSheetBackdrop.addEventListener("click", closeMobileSheet);
+
+  // Touch Magnifier & Pinch-to-Zoom on readerMain
+  let pinchStartDist = 0;
+  let pinchStartZoom = 100;
+  function updateMagnifierAt(clientX, clientY) {
+    if (!state.magnifierOn || !state.book) return;
+    els.readerMain.dispatchEvent(new MouseEvent("mousemove", { clientX, clientY, bubbles: false }));
+  }
+
+  els.readerMain.addEventListener("touchstart", (e) => {
+    if (!state.book) return;
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartDist = Math.hypot(dx, dy);
+      pinchStartZoom = state.book.type === "epub" ? state.fontSize : state.pdfZoom;
+    } else if (e.touches.length === 1 && state.magnifierOn) {
+      updateMagnifierAt(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  }, { passive: true });
+
+  els.readerMain.addEventListener("touchmove", (e) => {
+    if (!state.book) return;
+    if (e.touches.length === 2 && pinchStartDist > 0) {
+      e.preventDefault();
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const scale = Math.hypot(dx, dy) / pinchStartDist;
+      if (state.book.type !== "epub") {
+        state.pdfZoom = Math.min(250, Math.max(70, Math.round(pinchStartZoom * scale)));
+        if (state.mode === "flip") applyBookFrameTransform();
+        updateZoomLabel();
+      }
+    } else if (e.touches.length === 1 && state.magnifierOn) {
+      e.preventDefault();
+      updateMagnifierAt(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  }, { passive: false });
+
+  els.readerMain.addEventListener("touchend", (e) => {
+    if (pinchStartDist > 0 && e.touches.length < 2) {
+      pinchStartDist = 0;
+      if (state.book && state.book.type !== "epub" && state.mode !== "flip") refreshCurrentView();
+    }
+    if (state.magnifierOn && e.touches.length === 0) {
+      els.magnifierLens.hidden = true;
+    }
+  });
+
+  // Foldable Device Posture Support (Galaxy Z Fold / Pixel Fold / Dual-Screen)
+  window.onFoldStateChange = function (info) {
+    if (!info) return;
+    const posture = info.posture || "flat";
+    const hingeW = Number(info.hingeWidth || 0);
+    document.body.classList.remove("fold-book-posture", "fold-tabletop-posture", "fold-folded");
+    if (posture === "book") {
+      document.body.classList.add("fold-book-posture");
+      document.documentElement.style.setProperty("--hinge-width", `${Math.max(24, hingeW)}px`);
+      document.documentElement.style.setProperty("--hinge-gap", `${Math.max(0, Math.round(hingeW * 0.4))}px`);
+      if (state.book && state.mode !== "flip") setMode("flip");
+      else if (state.book) refreshCurrentView();
+    } else if (posture === "tabletop") {
+      document.body.classList.add("fold-tabletop-posture");
+      if (state.book) refreshCurrentView();
+    } else if (posture === "folded") {
+      document.body.classList.add("fold-folded");
+      if (state.book) refreshCurrentView();
+    } else {
+      document.documentElement.style.removeProperty("--hinge-width");
+      document.documentElement.style.removeProperty("--hinge-gap");
+      if (state.book) refreshCurrentView();
+    }
+  };
+
+  // Android "Open With Shimi" External File Hook
+  window.onOpenExternalFile = async function (fileInfo) {
+    if (!fileInfo?.token || !fileInfo?.name) return;
+    els.introModal.hidden = true;
+    els.loadingText.textContent = L(`جاري فتح "${fileInfo.name}"...`, `Opening "${fileInfo.name}"...`);
+    els.loadingOverlay.hidden = false;
+    try {
+      const buffer = await window.ShimiPlatform.readLocalFileBuffer(fileInfo.token);
+      const id = `${fileInfo.name}_${fileInfo.size || buffer.byteLength}`;
+      const existing = await ReaderStorage.getBook(id);
+      const book = await BookEngine.loadBuffer(buffer, fileInfo.name);
+      const coverDataUrl = existing?.coverDataUrl || (await book.getCoverDataUrl());
+      await ReaderStorage.saveBook({
+        id,
+        fileName: fileInfo.name,
+        title: existing?.title || book.title,
+        type: book.type,
+        folder: existing?.folder || "كتب فردية",
+        categories: existing?.categories?.length ? existing.categories : (book.comicGenres?.length ? book.comicGenres : []),
+        author: existing?.author || book.author || "",
+        year: existing?.year || book.year || "",
+        publisher: existing?.publisher || book.publisher || "",
+        synopsis: existing?.synopsis || book.synopsis || "",
+        buffer,
+        coverDataUrl,
+        totalPages: book.totalPages,
+        lastPage: existing?.lastPage || 0,
+        lastOpened: Date.now(),
+      });
+      await activateBook(book, id, existing?.lastPage || 0);
+    } catch (err) {
+      console.error(err);
+      uiAlert(err?.message || L("تعذر فتح الملف.", "Failed to open file."));
+    } finally {
+      els.loadingOverlay.hidden = true;
+    }
+  };
+
+  // Android Hardware / Gesture Back Button Handler
+  window.__shimiHandleBack = function () {
+    if (!els.customDialogModal?.hidden) { els.customDialogCancelBtn.click(); return true; }
+    if (!els.mobileMenuSheet?.hidden) { closeMobileSheet(); return true; }
+    if (!els.categoryModal.hidden) { els.categoryModal.hidden = true; return true; }
+    if (!els.bookDetailsModal.hidden) { els.bookDetailsModal.hidden = true; return true; }
+    if (!els.converterModal.hidden) { els.converterModal.hidden = true; return true; }
+    if (!els.statsModal.hidden) { els.statsModal.hidden = true; return true; }
+    if (!els.shortcutsModal.hidden) { els.shortcutsModal.hidden = true; return true; }
+    if (els.tocDrawer.classList.contains("open") || els.searchDrawer.classList.contains("open") || els.notesDrawer.classList.contains("open")) {
+      closeAllDrawers();
+      return true;
+    }
+    if (state.focusMode) { els.focusModeBtn.click(); return true; }
+    if (state.book) { showLibrary(); return true; }
+    if (state.activeFolder !== "ALL") {
+      state.activeFolder = "ALL";
+      renderBookshelf();
+      return true;
+    }
+    return false;
+  };
+
   // Init
+  if (window.ShimiPlatform?.isAndroid?.() && els.shortcutsBtn) {
+    els.shortcutsBtn.hidden = true;
+  }
   ReaderI18n.apply(ReaderI18n.lang);
   applyTheme(state.theme);
   applyEyeCare();
