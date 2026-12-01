@@ -13,7 +13,13 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+<<<<<<< HEAD
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
+=======
+import android.view.WindowManager
+>>>>>>> 3f53ef131092917f7178e62fd81f2ba211a79ae7
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -47,6 +53,10 @@ class MainActivity : AppCompatActivity() {
     lateinit var webView: WebView
         private set
 
+<<<<<<< HEAD
+    private lateinit var rootContainer: FrameLayout
+=======
+>>>>>>> 3f53ef131092917f7178e62fd81f2ba211a79ae7
     private lateinit var comicManager: ComicArchiveManager
     private lateinit var bridge: ShimiBridge
     private var tts: TextToSpeech? = null
@@ -150,6 +160,37 @@ class MainActivity : AppCompatActivity() {
         comicManager = ComicArchiveManager(cacheDir)
         initTts()
 
+<<<<<<< HEAD
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#e8e0d2"))
+        }
+        webView = WebView(this)
+        rootContainer.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(rootContainer)
+
+        // Apply safe system-bar + notch/cutout insets on the parent FrameLayout
+        // (WebView ignores View.setPadding() directly on MIUI / HyperOS / Android 14-15)
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            if (isImmersive) {
+                v.setPadding(0, 0, 0, 0)
+            } else {
+                v.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            }
+            insets
+        }
+        ViewCompat.requestApplyInsets(rootContainer)
+=======
         webView = WebView(this)
         setContentView(webView)
 
@@ -163,6 +204,7 @@ class MainActivity : AppCompatActivity() {
             }
             insets
         }
+>>>>>>> 3f53ef131092917f7178e62fd81f2ba211a79ae7
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -601,7 +643,11 @@ class MainActivity : AppCompatActivity() {
             } else {
                 ctrl.show(WindowInsetsCompat.Type.systemBars())
             }
+<<<<<<< HEAD
+            ViewCompat.requestApplyInsets(rootContainer)
+=======
             ViewCompat.requestApplyInsets(webView)
+>>>>>>> 3f53ef131092917f7178e62fd81f2ba211a79ae7
         }
     }
 
@@ -613,6 +659,12 @@ class MainActivity : AppCompatActivity() {
                 "amoled" -> Color.parseColor("#000000") to false
                 else -> Color.parseColor("#e8e0d2") to true
             }
+<<<<<<< HEAD
+            if (::rootContainer.isInitialized) {
+                rootContainer.setBackgroundColor(bgColor)
+            }
+=======
+>>>>>>> 3f53ef131092917f7178e62fd81f2ba211a79ae7
             window.statusBarColor = bgColor
             window.navigationBarColor = bgColor
             val ctrl = WindowInsetsControllerCompat(window, window.decorView)
