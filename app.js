@@ -188,6 +188,17 @@
     progressSlider: $("progressSlider"),
     progressPct: $("progressPct"),
     dropOverlay: $("dropOverlay"),
+    mobileMenuBtn: $("mobileMenuBtn"),
+    mobileMenuSheet: $("mobileMenuSheet"),
+    mobileSheetBackdrop: $("mobileSheetBackdrop"),
+    mobileSheetGrid: $("mobileSheetGrid"),
+    customDialogModal: $("customDialogModal"),
+    customDialogTitle: $("customDialogTitle"),
+    customDialogMsg: $("customDialogMsg"),
+    customDialogInput: $("customDialogInput"),
+    closeCustomDialogBtn: $("closeCustomDialogBtn"),
+    customDialogCancelBtn: $("customDialogCancelBtn"),
+    customDialogOkBtn: $("customDialogOkBtn"),
   };
 
   const state = {
@@ -260,8 +271,50 @@
     document.body.classList.remove("theme-light", "theme-sepia", "theme-dark", "theme-amoled");
     document.body.classList.add(`theme-${theme}`);
     els.themeDots.forEach((dot) => dot.classList.toggle("active", dot.dataset.theme === theme));
+    window.ShimiPlatform?.setSystemTheme(theme);
     if (state.book?.type === "pdf") refreshCurrentView();
   }
+
+  /* Custom In-App Dialogs (Mobile & Desktop Friendly) */
+  function showCustomDialog({ title, message, showInput = false, defaultValue = "", showCancel = true }) {
+    return new Promise((resolve) => {
+      if (!els.customDialogModal) {
+        if (showInput) resolve(prompt(message, defaultValue));
+        else if (showCancel) resolve(confirm(message));
+        else { alert(message); resolve(true); }
+        return;
+      }
+      els.customDialogTitle.textContent = title || L("تنبيه", "Notice");
+      els.customDialogMsg.textContent = message || "";
+      els.customDialogInput.hidden = !showInput;
+      els.customDialogInput.value = defaultValue || "";
+      els.customDialogCancelBtn.hidden = !showCancel;
+      els.customDialogModal.hidden = false;
+      if (showInput) setTimeout(() => els.customDialogInput.focus(), 60);
+
+      const cleanup = (result) => {
+        els.customDialogModal.hidden = true;
+        els.customDialogOkBtn.removeEventListener("click", onOk);
+        els.customDialogCancelBtn.removeEventListener("click", onCancel);
+        els.closeCustomDialogBtn.removeEventListener("click", onCancel);
+        els.customDialogInput.removeEventListener("keydown", onKey);
+        resolve(result);
+      };
+      const onOk = () => cleanup(showInput ? els.customDialogInput.value : true);
+      const onCancel = () => cleanup(showInput ? null : false);
+      const onKey = (e) => {
+        if (e.key === "Enter") onOk();
+        else if (e.key === "Escape") onCancel();
+      };
+      els.customDialogOkBtn.addEventListener("click", onOk);
+      els.customDialogCancelBtn.addEventListener("click", onCancel);
+      els.closeCustomDialogBtn.addEventListener("click", onCancel);
+      if (showInput) els.customDialogInput.addEventListener("keydown", onKey);
+    });
+  }
+  const uiConfirm = (message, title = L("تأكيد", "Confirm")) => showCustomDialog({ title, message, showCancel: true });
+  const uiPrompt = (message, defaultValue = "", title = L("تعديل", "Edit")) => showCustomDialog({ title, message, showInput: true, defaultValue, showCancel: true });
+  const uiAlert = (message, title = L("تنبيه", "Notice")) => showCustomDialog({ title, message, showCancel: false });
 
   function updateSoundBtn() {
     els.soundBtn.textContent = PaperSound.enabled ? "🔊" : "🔇";
@@ -406,17 +459,21 @@
 
   function stopTts() {
     state.ttsPlaying = false;
-    window.speechSynthesis?.cancel();
+    if (window.ShimiPlatform) window.ShimiPlatform.ttsStop();
+    else window.speechSynthesis?.cancel();
     els.ttsPlayBtn.textContent = L("▶ تشغيل", "▶ Play");
     els.ttsBtn.classList.remove("active-toggle");
   }
 
   async function speakCurrentPage() {
-    if (!state.book || !window.speechSynthesis) {
-      alert(L("المتصفح لا يدعم القراءة الصوتية.", "Speech synthesis is not supported."));
+    const supported = window.ShimiPlatform ? window.ShimiPlatform.ttsSupported() : Boolean(window.speechSynthesis);
+    if (!state.book || !supported) {
+      uiAlert(L("الجهاز لا يدعم القراءة الصوتية.", "Speech synthesis is not supported."));
       return;
     }
-    window.speechSynthesis.cancel();
+    if (window.ShimiPlatform) window.ShimiPlatform.ttsStop();
+    else window.speechSynthesis?.cancel();
+
     const text = await state.book.getPageText(state.currentPage);
     if (!text) {
       els.ttsPlayBtn.textContent = L("▶ تشغيل", "▶ Play");
@@ -427,11 +484,9 @@
     els.ttsPlayBtn.textContent = L("⏸ إيقاف مؤقت", "⏸ Pause");
     els.ttsBtn.classList.add("active-toggle");
 
-    const utter = new SpeechSynthesisUtterance(text);
     const hasArabic = /[\u0600-\u06FF]/.test(text);
-    utter.lang = hasArabic ? "ar-SA" : "en-US";
-    utter.rate = state.ttsRate;
-    utter.onend = () => {
+    const lang = hasArabic ? "ar-SA" : "en-US";
+    const onEnd = () => {
       if (!state.ttsPlaying) return;
       if (els.ttsAutoNext.checked && state.currentPage + 1 < state.book.totalPages) {
         if (state.mode === "flip") turnPage(1).then(() => speakCurrentPage());
@@ -443,7 +498,16 @@
         stopTts();
       }
     };
-    window.speechSynthesis.speak(utter);
+
+    if (window.ShimiPlatform) {
+      window.ShimiPlatform.ttsSpeak(text, lang, state.ttsRate, onEnd);
+    } else {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = lang;
+      utter.rate = state.ttsRate;
+      utter.onend = onEnd;
+      window.speechSynthesis.speak(utter);
+    }
   }
 
   /* =========================================================
@@ -494,8 +558,20 @@
 
   const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
+  function compareSiblingsByOrder(a, b) {
+    const ao = typeof a.customOrder === "number" ? a.customOrder : null;
+    const bo = typeof b.customOrder === "number" ? b.customOrder : null;
+    if (ao !== null && bo !== null && ao !== bo) return ao - bo;
+    if (ao !== null && bo === null) return -1;
+    if (ao === null && bo !== null) return 1;
+    return naturalCollator.compare(a.title || a.fileName || "", b.title || b.fileName || "");
+  }
+
   function compareBooks(a, b) {
     const dir = state.sortOrder === "desc" ? -1 : 1;
+    if (state.sortBy === "custom") {
+      return compareSiblingsByOrder(a, b) * dir;
+    }
     if (state.sortBy === "recent") {
       return ((a.lastOpened || 0) - (b.lastOpened || 0)) * dir;
     }
@@ -505,7 +581,62 @@
       const cmp = naturalCollator.compare(catA, catB);
       if (cmp !== 0) return cmp * dir;
     }
+    if ((a.folder || "") && a.folder === b.folder) {
+      return compareSiblingsByOrder(a, b) * dir;
+    }
     return naturalCollator.compare(a.title || a.fileName || "", b.title || b.fileName || "") * dir;
+  }
+
+  async function saveCustomOrderList(ordered) {
+    state.sortBy = "custom";
+    state.sortOrder = "asc";
+    localStorage.setItem("reader_sortBy", "custom");
+    localStorage.setItem("reader_sortOrder", "asc");
+    await Promise.all(
+      ordered.map((item, i) => ReaderStorage.updateBookMeta(item.id, { customOrder: i }))
+    );
+    await renderBookshelf();
+  }
+
+  async function moveBookOrderInSeries(bookId, directionDelta, currentList) {
+    const idx = currentList.findIndex((x) => x.id === bookId);
+    if (idx === -1) return;
+    const targetIdx = idx + directionDelta;
+    if (targetIdx < 0 || targetIdx >= currentList.length) return;
+
+    const ordered = [...currentList];
+    const [moved] = ordered.splice(idx, 1);
+    ordered.splice(targetIdx, 0, moved);
+
+    await saveCustomOrderList(ordered);
+  }
+
+  async function moveBookToIndex(fromBookId, toBookId, currentList) {
+    const fromIdx = currentList.findIndex((x) => x.id === fromBookId);
+    const toIdx = currentList.findIndex((x) => x.id === toBookId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+    const ordered = [...currentList];
+    const [moved] = ordered.splice(fromIdx, 1);
+    ordered.splice(toIdx, 0, moved);
+
+    await saveCustomOrderList(ordered);
+  }
+
+  async function renameChapterInline(b) {
+    const promptMsg = L(
+      "اكتب الاسم الجديد للفصل / الكتاب:",
+      "Enter new chapter / book display name:"
+    );
+    const nextTitle = await uiPrompt(promptMsg, b.title || b.fileName || "", L("تغيير الاسم", "Rename"));
+    if (nextTitle === null) return;
+    const trimmed = nextTitle.trim();
+    if (!trimmed || trimmed === b.title) return;
+    await ReaderStorage.updateBookMeta(b.id, { title: trimmed });
+    if (state.bookId === b.id) {
+      els.bookTitle.textContent = trimmed;
+    }
+    await renderBookshelf();
   }
 
   function applyEyeCare() {
@@ -537,26 +668,57 @@
   /* =========================================================
      LIBRARY / BOOKSHELF (WITH FOLDERS & CATEGORIES)
      ========================================================= */
+  let isDeletingLibraryItem = false;
+  let syncGeneration = 0;
+  const deletedFoldersSession = new Set();
+
   async function deleteSeries(folderName, booksInFolder) {
-    const msg = L(
-      `هل أنت متأكد من حذف سلسلة "${folderName}" وجميع كتبها (${booksInFolder.length} كتاب)؟`,
-      `Delete series "${folderName}" and all ${booksInFolder.length} books inside it?`
-    );
-    if (!confirm(msg)) return;
-    await Promise.all(booksInFolder.map((b) => ReaderStorage.deleteBook(b.id)));
-    await ReaderStorage.deleteSeriesMeta(folderName);
-    if (state.activeFolder === folderName) state.activeFolder = "ALL";
-    renderBookshelf();
+    isDeletingLibraryItem = true;
+    try {
+      const msg = L(
+        `هل أنت متأكد من حذف سلسلة "${folderName}" وجميع كتبها (${booksInFolder.length} كتاب)؟`,
+        `Delete series "${folderName}" and all ${booksInFolder.length} books inside it?`
+      );
+      if (!(await uiConfirm(msg, L("حذف السلسلة", "Delete Series")))) return;
+      syncGeneration++;
+      deletedFoldersSession.add(folderName);
+      // Delete seriesMeta FIRST so any auto-sync stops watching this folder immediately
+      await ReaderStorage.deleteSeriesMeta(folderName);
+      await Promise.all(booksInFolder.map((b) => ReaderStorage.deleteBook(b.id)));
+      if (state.activeFolder === folderName) state.activeFolder = "ALL";
+      await renderBookshelf();
+    } finally {
+      setTimeout(() => { isDeletingLibraryItem = false; }, 600);
+    }
   }
 
   async function deleteSingleBook(bookId, bookTitle) {
-    const msg = L(
-      `هل تريد حذف كتاب "${bookTitle}" من المكتبة؟`,
-      `Delete "${bookTitle}" from your library?`
-    );
-    if (!confirm(msg)) return;
-    await ReaderStorage.deleteBook(bookId);
-    renderBookshelf();
+    isDeletingLibraryItem = true;
+    try {
+      const msg = L(
+        `هل تريد حذف كتاب "${bookTitle}" من المكتبة؟`,
+        `Delete "${bookTitle}" from your library?`
+      );
+      if (!(await uiConfirm(msg, L("حذف الكتاب", "Delete Book")))) return;
+      syncGeneration++;
+      const existingRec = await ReaderStorage.getBook(bookId);
+      if (existingRec?.folder && existingRec.folder !== "كتب فردية") {
+        const metaMap = await ReaderStorage.getAllSeriesMeta();
+        const meta = metaMap.get(existingRec.folder);
+        if (meta?.folderPath && existingRec.fileName) {
+          const ignored = new Set(meta.ignoredFiles || []);
+          ignored.add(existingRec.fileName);
+          await ReaderStorage.saveSeriesMeta({
+            ...meta,
+            ignoredFiles: Array.from(ignored),
+          });
+        }
+      }
+      await ReaderStorage.deleteBook(bookId);
+      await renderBookshelf();
+    } finally {
+      setTimeout(() => { isDeletingLibraryItem = false; }, 600);
+    }
   }
 
   function createBookCard(b) {
@@ -630,9 +792,86 @@
     return card;
   }
 
-  function createBookRow(b) {
+  let draggedBookId = null;
+
+  function createBookRow(b, siblingList = null, indexInList = -1) {
     const row = document.createElement("div");
     row.className = "book-row-card";
+
+    if (siblingList && siblingList.length > 1) {
+      row.draggable = true;
+      row.dataset.bookId = b.id;
+      const handle = document.createElement("span");
+      handle.className = "chapter-drag-handle";
+      handle.title = L("اسحب لإعادة الترتيب", "Drag to reorder");
+      handle.textContent = "⋮⋮";
+      handle.addEventListener("click", (e) => e.stopPropagation());
+
+      // Touch drag-to-reorder for Mobile / Tablet / Foldable
+      let touchHoverRow = null;
+      handle.addEventListener("touchstart", (e) => {
+        e.stopPropagation();
+        draggedBookId = b.id;
+        row.classList.add("dragging");
+      }, { passive: true });
+      handle.addEventListener("touchmove", (e) => {
+        if (!draggedBookId) return;
+        e.preventDefault();
+        const t = e.touches[0];
+        const target = document.elementFromPoint(t.clientX, t.clientY)?.closest(".book-row-card");
+        if (touchHoverRow && touchHoverRow !== target) touchHoverRow.classList.remove("drag-over");
+        if (target && target !== row && target.dataset.bookId) {
+          target.classList.add("drag-over");
+          touchHoverRow = target;
+        }
+      }, { passive: false });
+      handle.addEventListener("touchend", () => {
+        row.classList.remove("dragging");
+        if (touchHoverRow) {
+          touchHoverRow.classList.remove("drag-over");
+          const targetId = touchHoverRow.dataset.bookId;
+          touchHoverRow = null;
+          if (targetId && draggedBookId && targetId !== draggedBookId) {
+            const fromId = draggedBookId;
+            draggedBookId = null;
+            moveBookToIndex(fromId, targetId, siblingList);
+            return;
+          }
+        }
+        draggedBookId = null;
+      });
+      row.appendChild(handle);
+
+      row.addEventListener("dragstart", (e) => {
+        draggedBookId = b.id;
+        row.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", b.id);
+      });
+      row.addEventListener("dragend", () => {
+        draggedBookId = null;
+        row.classList.remove("dragging");
+      });
+      row.addEventListener("dragover", (e) => {
+        if (!draggedBookId || draggedBookId === b.id) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        row.classList.add("drag-over");
+      });
+      row.addEventListener("dragleave", () => {
+        row.classList.remove("drag-over");
+      });
+      row.addEventListener("drop", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        row.classList.remove("drag-over");
+        if (draggedBookId && draggedBookId !== b.id) {
+          const fromId = draggedBookId;
+          draggedBookId = null;
+          moveBookToIndex(fromId, b.id, siblingList);
+        }
+      });
+    }
 
     const cover = document.createElement("div");
     cover.className = "book-row-cover";
@@ -655,10 +894,17 @@
       .map((c) => `<span class="book-cat-badge">${T_GENRE(c)}</span>`)
       .join("");
 
+    const orderBadge = siblingList && indexInList >= 0
+      ? `<span class="chapter-order-badge">#${indexInList + 1}</span>`
+      : "";
+
     const info = document.createElement("div");
     info.className = "book-row-info";
     info.innerHTML = `
-      <div class="book-row-title" title="${b.title}">${b.title}</div>
+      <div class="book-row-title-wrap">
+        ${orderBadge}
+        <div class="book-row-title" title="${b.title}">${b.title}</div>
+      </div>
       ${catsHtml ? `<div class="book-card-cats">${catsHtml}</div>` : ""}
       <div class="book-row-meta">
         <span class="status-badge ${st.cls}">${st.label}</span>
@@ -671,6 +917,41 @@
 
     const actions = document.createElement("div");
     actions.className = "book-row-actions";
+
+    if (siblingList && siblingList.length > 1) {
+      const upBtn = document.createElement("button");
+      upBtn.className = "btn btn-icon";
+      upBtn.title = L("تحريك الفصل للأعلى", "Move chapter up");
+      upBtn.textContent = "⬆️";
+      upBtn.disabled = indexInList <= 0;
+      upBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        moveBookOrderInSeries(b.id, -1, siblingList);
+      });
+
+      const downBtn = document.createElement("button");
+      downBtn.className = "btn btn-icon";
+      downBtn.title = L("تحريك الفصل للأسفل", "Move chapter down");
+      downBtn.textContent = "⬇️";
+      downBtn.disabled = indexInList >= siblingList.length - 1;
+      downBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        moveBookOrderInSeries(b.id, 1, siblingList);
+      });
+
+      actions.appendChild(upBtn);
+      actions.appendChild(downBtn);
+    }
+
+    const renameBtn = document.createElement("button");
+    renameBtn.className = "btn btn-icon";
+    renameBtn.title = L("تغيير اسم الفصل", "Rename chapter");
+    renameBtn.textContent = "✏️";
+    renameBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      renameChapterInline(b);
+    });
+    actions.appendChild(renameBtn);
 
     const favBtn = document.createElement("button");
     favBtn.className = `btn btn-icon fav-btn ${b.favorite ? "is-fav" : ""}`;
@@ -948,7 +1229,7 @@
 
         const stacked = document.createElement("div");
         stacked.className = "books-stacked-list";
-        booksInCat.forEach((b) => stacked.appendChild(createBookRow(b)));
+        booksInCat.forEach((b, idx) => stacked.appendChild(createBookRow(b, booksInCat, idx)));
         group.appendChild(stacked);
         els.foldersContainer.appendChild(group);
       }
@@ -982,12 +1263,18 @@
       group.className = "folder-group";
       const header = document.createElement("div");
       header.className = "folder-group-header";
+      const meta = seriesMetaMap.get(folderName);
+      const hasLinkedFolder = Boolean(meta?.folderPath);
+      const hasCustomOrder = list.some((b) => typeof b.customOrder === "number");
       header.innerHTML = `
         <div class="folder-group-title">
           ${state.activeFolder !== "ALL" ? `<button class="btn folder-back-btn">${L("→ رجوع للسلاسل", "← Back to Series")}</button>` : ""}
           <span>📚 ${T_GENRE(folderName)}</span>
+          ${hasLinkedFolder ? `<span class="watched-folder-badge" title="${meta.folderPath}">🔄 ${L("مجلد متزامن تلقائياً", "Auto-Synced Folder")}</span>` : ""}
         </div>
         <div class="folder-meta-right">
+          ${hasLinkedFolder ? `<button class="btn folder-sync-now-btn" title="${L("فحص المجلد الآن لاكتشاف أي فصول جديدة", "Scan folder now for new chapters")}">${L("🔄 تحديث المجلد", "🔄 Sync Folder")}</button>` : ""}
+          ${hasCustomOrder ? `<button class="btn folder-reset-order-btn" title="${L("إعادة الترتيب التلقائي حسب الاسم", "Reset to automatic name order")}">${L("🔢 ترتيب تلقائي", "🔢 Auto Order")}</button>` : ""}
           <button class="btn folder-add-vol-btn" title="${L("إضافة جزء جديد لهذه السلسلة", "Add Volume")}">${L("➕ إضافة جزء", "➕ Add Volume")}</button>
           <button class="btn folder-settings-btn" title="${L("تحديد تصنيفات كتب هذه السلسلة", "Series Settings")}">${L("⚙️ إعدادات السلسلة", "⚙️ Series Settings")}</button>
           <button class="btn folder-delete-btn" title="${L("حذف السلسلة بالكامل", "Delete Series")}" style="color:#dc2626">${L("🗑 حذف السلسلة", "🗑 Delete Series")}</button>
@@ -1000,6 +1287,23 @@
           e.stopPropagation();
           state.activeFolder = "ALL";
           renderBookshelf();
+        });
+      }
+      const syncBtn = header.querySelector(".folder-sync-now-btn");
+      if (syncBtn) {
+        syncBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          syncBtn.disabled = true;
+          await autoSyncWatchedFolders(true);
+          syncBtn.disabled = false;
+        });
+      }
+      const resetOrderBtn = header.querySelector(".folder-reset-order-btn");
+      if (resetOrderBtn) {
+        resetOrderBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await Promise.all(list.map((b) => ReaderStorage.updateBookMeta(b.id, { customOrder: null })));
+          await renderBookshelf();
         });
       }
       header.querySelector(".folder-add-vol-btn").addEventListener("click", (e) => {
@@ -1017,7 +1321,6 @@
       });
       group.appendChild(header);
 
-      const meta = seriesMetaMap.get(folderName);
       if (meta && (meta.author || meta.year || meta.publisher)) {
         const pills = document.createElement("div");
         pills.className = "series-meta-pills";
@@ -1036,8 +1339,8 @@
       // Books stacked cleanly under each other!
       const stacked = document.createElement("div");
       stacked.className = "books-stacked-list";
-      for (const b of filtered) {
-        stacked.appendChild(createBookRow(b));
+      for (let i = 0; i < filtered.length; i++) {
+        stacked.appendChild(createBookRow(filtered[i], filtered, i));
       }
       group.appendChild(stacked);
       els.foldersContainer.appendChild(group);
@@ -1103,8 +1406,10 @@
     };
 
     const mapped = new Set();
-    const primaryMap = kind === "ln" ? lnMap : bookMap;
-    const secondaryMap = kind === "ln" ? bookMap : lnMap;
+    const isLnOrManga = kind === "ln" || kind === "manga";
+    const primaryMap = isLnOrManga ? lnMap : bookMap;
+    const secondaryMap = isLnOrManga ? bookMap : lnMap;
+    if (kind === "manga") mapped.add("مانجا وكوميكس");
 
     for (const raw of rawList || []) {
       const lower = raw.toLowerCase();
@@ -1270,6 +1575,7 @@
     if (els.modeWebtoonBtn) els.modeWebtoonBtn.hidden = true;
     state.focusMode = false;
     stopTts();
+    window.ShimiPlatform?.setKeepScreenOn(false);
     document.body.classList.remove("has-book", "has-thumbs", "focus-mode", "focus-reveal");
     els.focusModeBtn.classList.remove("active-toggle");
     els.focusModeBtn.hidden = true;
@@ -1430,6 +1736,7 @@
     state.annotations = await ReaderStorage.getAnnotations(id);
 
     document.body.classList.add("has-book");
+    window.ShimiPlatform?.setKeepScreenOn(true);
     els.libraryScreen.hidden = true;
     els.libraryBtn.hidden = false;
     els.pageBadge.hidden = false;
@@ -1489,7 +1796,7 @@
     if (curRec?.folder) {
       const siblings = allBooks
         .filter((x) => (x.folder || "") === curRec.folder)
-        .sort((a, b) => naturalCollator.compare(a.title || a.fileName || "", b.title || b.fileName || ""));
+        .sort(compareSiblingsByOrder);
       const idx = siblings.findIndex((x) => x.id === id);
       if (idx > 0) state.prevVolumeRecord = siblings[idx - 1];
       if (idx !== -1 && idx + 1 < siblings.length) {
@@ -1917,14 +2224,24 @@
     if (!spread.solo) tasks.push(state.book.renderPage(spread.left, els.slotLeft, opts));
     await Promise.all(tasks);
 
-    // Smart background pre-rendering for PDF & Comics
+    // Smart background pre-rendering for PDF & Comics (deferred so UI thread stays 60fps)
     if (state.book.preRender) {
       const step = spread.step;
-      state.book.preRender(spread.base + step, opts);
-      state.book.preRender(spread.base + step + 1, opts);
-      state.book.preRender(spread.base - 1, opts);
-      state.book.preRender(spread.base - 2, opts);
+      const isLite = isLiteFlipDevice();
+      setTimeout(() => {
+        if (!state.book) return;
+        state.book.preRender(spread.base + step, opts);
+        if (!isLite) {
+          state.book.preRender(spread.base + step + 1, opts);
+          state.book.preRender(spread.base - 1, opts);
+          state.book.preRender(spread.base - 2, opts);
+        }
+      }, 60);
     }
+  }
+
+  function isLiteFlipDevice() {
+    return Boolean(window.ShimiPlatform?.isAndroid?.()) || window.innerWidth <= 900;
   }
 
   async function prepareFlipSheet(deltaDirection) {
@@ -1953,6 +2270,12 @@
 
     const nextBase = getNextSpreadBase(state.currentPage, deltaDirection);
     if (nextBase < 0 || nextBase >= state.book.totalPages) return null;
+
+    // On mobile/Android phones, skip heavy 3D triple-render and use fast GPU 2D slide
+    if (isLiteFlipDevice()) {
+      const slideSign = (dir === "rtl" ? 1 : -1) * (deltaDirection > 0 ? 1 : -1);
+      return { nextBase, targetDeg: 0, liteSlide: true, slideSign };
+    }
 
     if (state.book?.ensurePageMeta) {
       await Promise.all([
@@ -2033,6 +2356,28 @@
     }
 
     PaperSound.play();
+    if (prep.liteSlide) {
+      const baseEl = els.bookFrame.querySelector(".book-pages-base");
+      if (baseEl) {
+        baseEl.style.transition = "transform 0.13s ease-out, opacity 0.13s ease-out";
+        baseEl.style.transform = `translate3d(${prep.slideSign * 26}px, 0, 0)`;
+        baseEl.style.opacity = "0.25";
+        await new Promise((r) => setTimeout(r, 130));
+      }
+      state.currentPage = prep.nextBase;
+      await paintCurrentSpread();
+      if (baseEl) {
+        baseEl.style.transition = "none";
+        baseEl.style.transform = `translate3d(${-prep.slideSign * 22}px, 0, 0)`;
+        void baseEl.offsetWidth;
+        baseEl.style.transition = "transform 0.16s ease-out, opacity 0.16s ease-out";
+        baseEl.style.transform = "translate3d(0, 0, 0)";
+        baseEl.style.opacity = "1";
+      }
+      state.isFlipping = false;
+      updatePageIndicators();
+      return;
+    }
     if (prep.fadeOnly) {
       els.bookFrame.classList.add("is-fading");
       await new Promise((r) => setTimeout(r, 110));
@@ -2112,6 +2457,31 @@
       if (!dragState.prepared) {
         state.isFlipping = false;
         dragState = null;
+        return;
+      }
+      if (dragState.prepared.liteSlide) {
+        const prep = dragState.prepared;
+        dragState = null;
+        PaperSound.play();
+        const baseEl = els.bookFrame.querySelector(".book-pages-base");
+        if (baseEl) {
+          baseEl.style.transition = "transform 0.13s ease-out, opacity 0.13s ease-out";
+          baseEl.style.transform = `translate3d(${prep.slideSign * 26}px, 0, 0)`;
+          baseEl.style.opacity = "0.25";
+          await new Promise((r) => setTimeout(r, 130));
+        }
+        state.currentPage = prep.nextBase;
+        await paintCurrentSpread();
+        if (baseEl) {
+          baseEl.style.transition = "none";
+          baseEl.style.transform = `translate3d(${-prep.slideSign * 22}px, 0, 0)`;
+          void baseEl.offsetWidth;
+          baseEl.style.transition = "transform 0.16s ease-out, opacity 0.16s ease-out";
+          baseEl.style.transform = "translate3d(0, 0, 0)";
+          baseEl.style.opacity = "1";
+        }
+        state.isFlipping = false;
+        updatePageIndicators();
         return;
       }
       if (dragState.prepared.fadeOnly) {
@@ -2208,10 +2578,34 @@
   /* =========================================================
      NAVIGATION & MODE SWITCHING
      ========================================================= */
+  let currentDeviceType = window.ShimiPlatform?.getDeviceType?.() || "desktop";
+  function isPhoneOnlyMode() {
+    if (currentDeviceType === "phone" || currentDeviceType === "foldable-closed") return true;
+    if (window.ShimiPlatform?.isAndroid?.() && Math.min(window.innerWidth, window.innerHeight) < 600) return true;
+    return false;
+  }
+
+  function applyDeviceReadingConstraints() {
+    const phoneOnly = isPhoneOnlyMode();
+    if (els.modeFlipBtn) els.modeFlipBtn.hidden = phoneOnly;
+    if (phoneOnly && state.mode === "flip") {
+      setMode("scroll", true);
+    }
+  }
+
+  window.onDeviceTypeChange = function (devType) {
+    if (!devType) return;
+    currentDeviceType = String(devType);
+    applyDeviceReadingConstraints();
+    if (state.book) refreshCurrentView();
+  };
+
   function setMode(mode, force = false) {
+    if (mode === "flip" && isPhoneOnlyMode()) mode = "scroll";
+    if (mode === "webtoon" && (!state.book || !state.book.isComic)) mode = "scroll";
     if (!force && state.mode === mode) return;
     state.mode = mode;
-    localStorage.setItem("reader_mode", mode);
+    if (mode !== "webtoon") localStorage.setItem("reader_mode", mode);
     if (state.bookId) {
       const modeKey = state.activeBookFolder
         ? `reader_mode_s_${state.activeBookFolder}`
@@ -2317,8 +2711,8 @@
     btn.addEventListener("click", () => saveHighlight(btn.dataset.color));
   });
 
-  els.addNoteBtn.addEventListener("click", () => {
-    const note = prompt("اكتب ملاحظتك على النص المحدد:");
+  els.addNoteBtn.addEventListener("click", async () => {
+    const note = await uiPrompt(L("اكتب ملاحظتك على النص المحدد:", "Write a note for the selected text:"), "", L("إضافة ملاحظة", "Add Note"));
     if (note !== null && note.trim()) {
       saveHighlight("yellow", note.trim());
     }
@@ -2340,17 +2734,170 @@
     if (file) openNewFile(file);
     e.target.value = "";
   });
-  els.addSeriesBtn.addEventListener("click", async () => {
+  let isSyncingFolders = false;
+  async function autoSyncWatchedFolders(showAlertIfNone = false) {
+    if (isSyncingFolders || isDeletingLibraryItem) return;
+    isSyncingFolders = true;
+    const myGen = syncGeneration;
     try {
-      const resp = await fetch("/api/pick_folder", { method: "POST" });
-      const data = await resp.json();
-      if (data.cancelled) return;
-      if (!data.ok || !data.files?.length) {
-        alert("لم يتم العثور على ملفات PDF أو EPUB داخل السلسلة المحددة.");
+      const [allBooks, seriesMetaMap] = await Promise.all([
+        ReaderStorage.getAllBooks(),
+        ReaderStorage.getAllSeriesMeta(),
+      ]);
+      if (myGen !== syncGeneration) return;
+      const watched = [];
+      for (const [folderName, meta] of seriesMetaMap.entries()) {
+        if (meta?.folderPath && !deletedFoldersSession.has(folderName)) {
+          watched.push({ folderName, folderPath: meta.folderPath });
+        }
+      }
+      if (!watched.length) return;
+
+      const resp = window.ShimiPlatform
+        ? await window.ShimiPlatform.scanFolders(watched)
+        : await (async () => {
+            const r = await fetch("/api/scan_folders", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ folders: watched }),
+            });
+            return r.ok ? await r.json() : { ok: false, files: [] };
+          })();
+      if (myGen !== syncGeneration) return;
+      const data = resp;
+      if (!data || !data.ok || !Array.isArray(data.files) || myGen !== syncGeneration) return;
+
+      const existingKeys = new Set(
+        allBooks.map((b) => `${b.folder || ""}::${b.fileName}::${b.buffer?.byteLength ?? -1}`)
+      );
+      const existingIds = new Set(allBooks.map((b) => b.id));
+
+      const newFiles = data.files.filter((f) => {
+        if (deletedFoldersSession.has(f.folder)) return false;
+        const meta = seriesMetaMap.get(f.folder);
+        if (!meta?.folderPath) return false;
+        if (Array.isArray(meta.ignoredFiles) && meta.ignoredFiles.includes(f.name)) return false;
+        const id = `${f.folder}_${f.name}_${f.size}`;
+        const key = `${f.folder}::${f.name}::${f.size}`;
+        return !existingIds.has(id) && !existingKeys.has(key);
+      });
+
+      if (!newFiles.length) {
+        if (showAlertIfNone) {
+          uiAlert(L("المجلد محدّث بالفعل، لا توجد فصول جديدة.", "Folder is up to date; no new chapters found."));
+        }
         return;
       }
 
       els.loadingOverlay.hidden = false;
+      let addedCount = 0;
+
+      for (let i = 0; i < newFiles.length; i++) {
+        if (myGen !== syncGeneration) break;
+        const f = newFiles[i];
+        const folderName = f.folder || "سلسلة مستوردة";
+        if (deletedFoldersSession.has(folderName)) continue;
+
+        els.loadingText.textContent = L(
+          `اكتشاف تلقائي (${i + 1} / ${newFiles.length}): ${f.name}`,
+          `Auto-discovering (${i + 1} / ${newFiles.length}): ${f.name}`
+        );
+        try {
+          const buffer = window.ShimiPlatform
+            ? await window.ShimiPlatform.readLocalFileBuffer(f.token)
+            : await (async () => {
+                const fr = await fetch(`/api/local_file?token=${encodeURIComponent(f.token)}`);
+                if (!fr.ok) throw new Error("read failed");
+                return await fr.arrayBuffer();
+              })();
+          if (myGen !== syncGeneration || deletedFoldersSession.has(folderName)) break;
+
+          // Re-verify the series wasn't deleted while we were reading the file
+          const latestMetaMap = await ReaderStorage.getAllSeriesMeta();
+          if (!latestMetaMap.get(folderName)?.folderPath) continue;
+
+          const id = `${folderName}_${f.name}_${f.size}`;
+          const siblings = allBooks.filter((b) => (b.folder || "") === folderName);
+          const inheritedCats = siblings[0]?.categories || [];
+          const hasCustomOrd = siblings.some((b) => typeof b.customOrder === "number");
+          const maxOrd = hasCustomOrd
+            ? Math.max(-1, ...siblings.map((b) => (typeof b.customOrder === "number" ? b.customOrder : -1)))
+            : null;
+
+          const book = await BookEngine.loadBuffer(buffer, f.name);
+          const coverDataUrl = await book.getCoverDataUrl();
+
+          if (myGen !== syncGeneration || deletedFoldersSession.has(folderName)) {
+            book.cleanup();
+            break;
+          }
+
+          const newRec = {
+            id,
+            fileName: f.name,
+            title: book.title,
+            type: book.type,
+            folder: folderName,
+            categories: inheritedCats.length ? inheritedCats : (book.comicGenres?.length ? book.comicGenres : []),
+            author: book.author || siblings[0]?.author || "",
+            year: book.year || siblings[0]?.year || "",
+            publisher: book.publisher || siblings[0]?.publisher || "",
+            synopsis: book.synopsis || "",
+            buffer,
+            coverDataUrl,
+            totalPages: book.totalPages,
+            lastPage: 0,
+            lastOpened: Date.now(),
+            customOrder: maxOrd !== null ? maxOrd + 1 + addedCount : undefined,
+          };
+          await ReaderStorage.saveBook(newRec);
+          allBooks.push(newRec);
+          book.cleanup();
+          addedCount++;
+        } catch (err) {
+          console.warn("Auto-sync skipped file:", f.name, err);
+        }
+      }
+
+      els.loadingOverlay.hidden = true;
+      if (addedCount > 0 && myGen === syncGeneration) {
+        if (!els.libraryScreen.hidden) {
+          await renderBookshelf();
+        }
+        // Also refresh nextVolumeRecord if user is currently reading a book in an updated series
+        if (state.book && state.bookId && state.activeBookFolder) {
+          const updatedAll = await ReaderStorage.getAllBooks();
+          const siblings = updatedAll
+            .filter((x) => (x.folder || "") === state.activeBookFolder)
+            .sort(compareSiblingsByOrder);
+          const idx = siblings.findIndex((x) => x.id === state.bookId);
+          state.prevVolumeRecord = idx > 0 ? siblings[idx - 1] : null;
+          state.nextVolumeRecord = idx !== -1 && idx + 1 < siblings.length ? siblings[idx + 1] : null;
+          updatePageIndicators();
+        }
+      }
+    } catch {
+      // Ignore background sync errors when offline or in browser-only mode
+    } finally {
+      isSyncingFolders = false;
+    }
+  }
+
+  els.addSeriesBtn.addEventListener("click", async () => {
+    try {
+      const data = window.ShimiPlatform
+        ? await window.ShimiPlatform.pickFolder()
+        : await (await fetch("/api/pick_folder", { method: "POST" })).json();
+      if (data.cancelled) return;
+      if (!data.ok || !data.files?.length) {
+        uiAlert("لم يتم العثور على ملفات PDF أو EPUB أو CBR/CBZ داخل السلسلة المحددة.");
+        return;
+      }
+
+      els.loadingOverlay.hidden = false;
+      const seriesMetaMap = await ReaderStorage.getAllSeriesMeta();
+      const discoveredFolders = new Map();
+
       for (let i = 0; i < data.files.length; i++) {
         const f = data.files[i];
         els.loadingText.textContent = L(
@@ -2358,9 +2905,13 @@
           `Importing (${i + 1} / ${data.files.length}): ${f.name}`
         );
         try {
-          const fileResp = await fetch(`/api/local_file?token=${encodeURIComponent(f.token)}`);
-          const buffer = await fileResp.arrayBuffer();
+          const buffer = window.ShimiPlatform
+            ? await window.ShimiPlatform.readLocalFileBuffer(f.token)
+            : await (await fetch(`/api/local_file?token=${encodeURIComponent(f.token)}`)).arrayBuffer();
           const folderName = f.folder || "سلسلة مستوردة";
+          if (f.folderPath && !discoveredFolders.has(folderName)) {
+            discoveredFolders.set(folderName, f.folderPath);
+          }
           const id = `${folderName}_${f.name}_${f.size}`;
           const existing = await ReaderStorage.getBook(id);
           const book = await BookEngine.loadBuffer(buffer, f.name);
@@ -2369,9 +2920,10 @@
           await ReaderStorage.saveBook({
             id,
             fileName: f.name,
-            title: book.title,
+            title: existing?.title || book.title,
             type: book.type,
             folder: folderName,
+            categories: existing?.categories?.length ? existing.categories : (book.comicGenres?.length ? book.comicGenres : []),
             author: existing?.author || book.author || "",
             year: existing?.year || book.year || "",
             publisher: existing?.publisher || book.publisher || "",
@@ -2381,12 +2933,25 @@
             totalPages: book.totalPages,
             lastPage: existing?.lastPage || 0,
             lastOpened: existing?.lastOpened || Date.now(),
+            customOrder: existing?.customOrder,
           });
           book.cleanup();
         } catch (err) {
           console.warn("Skipped file:", f.name, err);
         }
       }
+
+      for (const [fName, fPath] of discoveredFolders.entries()) {
+        deletedFoldersSession.delete(fName);
+        const prevMeta = seriesMetaMap.get(fName) || {};
+        await ReaderStorage.saveSeriesMeta({
+          ...prevMeta,
+          folderName: fName,
+          folderPath: fPath,
+          ignoredFiles: [],
+        });
+      }
+
       els.loadingOverlay.hidden = true;
       state.activeFolder = "ALL";
       await renderBookshelf();
@@ -2435,6 +3000,7 @@
   els.closeCatModalBtn.addEventListener("click", () => { els.categoryModal.hidden = true; });
   els.cancelCatBtn.addEventListener("click", () => { els.categoryModal.hidden = true; });
   async function translateWebText(text, targetLang = "ar") {
+    if (window.ShimiPlatform) return await window.ShimiPlatform.translateText(text, targetLang);
     const resp = await fetch("/api/translate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2450,8 +3016,9 @@
     els.fetchStatusLabel.textContent = L("جاري البحث على الإنترنت...", "Searching online...");
     try {
       const btype = els.fetchTypeSelect.value;
-      const resp = await fetch(`/api/fetch_genres?q=${encodeURIComponent(q)}&type=${encodeURIComponent(btype)}`);
-      const data = await resp.json();
+      const data = window.ShimiPlatform
+        ? await window.ShimiPlatform.fetchGenres(q, btype)
+        : await (await fetch(`/api/fetch_genres?q=${encodeURIComponent(q)}&type=${encodeURIComponent(btype)}`)).json();
       if (!data.ok) {
         els.fetchStatusLabel.textContent = L("لم يتم العثور على تصنيفات مطابقة.", "No matching info found.");
       } else {
@@ -2520,11 +3087,14 @@
         })
       );
       if (oldFolder) {
+        const metaMap = await ReaderStorage.getAllSeriesMeta();
+        const prevMeta = metaMap.get(oldFolder) || {};
         if (finalFolder !== oldFolder) {
           await ReaderStorage.deleteSeriesMeta(oldFolder);
           if (state.activeFolder === oldFolder) state.activeFolder = finalFolder;
         }
         await ReaderStorage.saveSeriesMeta({
+          ...prevMeta,
           folderName: finalFolder,
           coverDataUrl: state.editingSeriesCover || null,
           author,
@@ -2572,7 +3142,7 @@
   });
 
   els.addToSeriesInput.addEventListener("change", async (e) => {
-    const files = Array.from(e.target.files || []).filter((f) => /\.(pdf|epub)$/i.test(f.name));
+    const files = Array.from(e.target.files || []).filter((f) => /\.(pdf|epub|cbr|cbz)$/i.test(f.name));
     const targetFolder = state.addingToSeriesName;
     e.target.value = "";
     if (!files.length || !targetFolder) return;
@@ -2597,7 +3167,7 @@
           title: book.title,
           type: book.type,
           folder: targetFolder,
-          categories: existing?.categories || inheritedCats,
+          categories: existing?.categories?.length ? existing.categories : (inheritedCats.length ? inheritedCats : (book.comicGenres?.length ? book.comicGenres : [])),
           author: existing?.author || book.author || "",
           year: existing?.year || book.year || "",
           publisher: existing?.publisher || book.publisher || "",
@@ -2626,6 +3196,10 @@
 
   // Intro Welcome Modal (Amo Bibo)
   function openExternalUrl(url) {
+    if (window.ShimiPlatform) {
+      window.ShimiPlatform.openExternalUrl(url);
+      return;
+    }
     fetch("/api/open_url", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2651,12 +3225,13 @@
 
   async function saveConvertedBlobNative(blob, outName) {
     try {
-      const resp = await fetch(`/api/save_file?name=${encodeURIComponent(outName)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: blob,
-      });
-      const data = await resp.json();
+      const data = window.ShimiPlatform
+        ? await window.ShimiPlatform.saveFile(outName, blob)
+        : await (await fetch(`/api/save_file?name=${encodeURIComponent(outName)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/octet-stream" },
+            body: blob,
+          })).json();
       if (data.ok) return { ok: true, path: data.path };
       if (data.cancelled) return { ok: false, cancelled: true };
     } catch {
@@ -2920,12 +3495,23 @@
   els.focusModeBtn.addEventListener("click", () => {
     state.focusMode = !state.focusMode;
     document.body.classList.toggle("focus-mode", state.focusMode);
+    document.body.classList.remove("focus-reveal");
     els.focusModeBtn.classList.toggle("active-toggle", state.focusMode);
+    window.ShimiPlatform?.setImmersiveMode(state.focusMode);
   });
   window.addEventListener("mousemove", (e) => {
     if (!state.focusMode) return;
     const nearEdge = e.clientY < 64 || e.clientY > window.innerHeight - 54;
     document.body.classList.toggle("focus-reveal", nearEdge);
+  });
+  // Allow tapping center of screen to reveal/hide bars in Focus Mode on mobile/tablet
+  els.readerMain.addEventListener("click", (e) => {
+    if (!state.focusMode || !state.book) return;
+    const rect = els.readerMain.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+    if (relX > 0.28 && relX < 0.72) {
+      document.body.classList.toggle("focus-reveal");
+    }
   });
 
   els.nextVolBtn.addEventListener("click", () => {
@@ -2962,6 +3548,8 @@
       exportedAt: new Date().toISOString(),
       booksMeta: books.map((b) => ({
         id: b.id,
+        title: b.title,
+        customOrder: b.customOrder,
         categories: b.categories || [],
         lastPage: b.lastPage || 0,
         status: b.status || "",
@@ -2972,9 +3560,14 @@
       customGenres: state.customGenres,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    const outName = `BookReader_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    if (window.ShimiPlatform?.isAndroid?.()) {
+      await saveConvertedBlobNative(blob, outName);
+      return;
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `BookReader_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = outName;
     a.click();
     URL.revokeObjectURL(a.href);
   });
@@ -3250,12 +3843,15 @@
     try {
       const data = JSON.parse(await file.text());
       for (const bm of data.booksMeta || []) {
-        await ReaderStorage.updateBookMeta(bm.id, {
+        const patch = {
           categories: bm.categories || [],
           lastPage: bm.lastPage || 0,
           status: bm.status || "",
           lastOpened: bm.lastOpened || Date.now(),
-        });
+        };
+        if (bm.title) patch.title = bm.title;
+        if (typeof bm.customOrder === "number") patch.customOrder = bm.customOrder;
+        await ReaderStorage.updateBookMeta(bm.id, patch);
       }
       for (const sm of data.seriesMeta || []) {
         await ReaderStorage.saveSeriesMeta(sm);
@@ -3275,18 +3871,20 @@
     e.target.value = "";
   });
 
-  // Server Auto-Shutdown Heartbeat
-  function sendPing() {
-    fetch("/api/ping", { cache: "no-store" }).catch(() => {});
+  // Server Auto-Shutdown Heartbeat (Desktop/Browser only, skipped on Android)
+  if (!window.ShimiPlatform?.isAndroid?.()) {
+    function sendPing() {
+      fetch("/api/ping", { cache: "no-store" }).catch(() => {});
+    }
+    sendPing();
+    setInterval(sendPing, 10000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) sendPing();
+    });
+    window.addEventListener("pagehide", () => {
+      navigator.sendBeacon?.("/api/bye");
+    });
   }
-  sendPing();
-  setInterval(sendPing, 10000);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) sendPing();
-  });
-  window.addEventListener("pagehide", () => {
-    navigator.sendBeacon?.("/api/bye");
-  });
 
   els.modeScrollBtn.addEventListener("click", () => setMode("scroll"));
   els.modeFlipBtn.addEventListener("click", () => setMode("flip"));
@@ -3389,7 +3987,7 @@
     updatePageIndicators();
   });
 
-  els.exportNotesBtn.addEventListener("click", () => {
+  els.exportNotesBtn.addEventListener("click", async () => {
     if (!state.book || !state.annotations.length) return;
     const lines = [`# ملاحظات وعلامات: ${state.book.title}`, ""];
     for (const ann of [...state.annotations].sort((a, b) => a.pageIndex - b.pageIndex)) {
@@ -3400,9 +3998,14 @@
       }
     }
     const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const safeName = `${(state.book.title || "book").replace(/[\x5c/:*?<>|\x22]+/g, "_").slice(0, 60)}_notes.md`;
+    if (window.ShimiPlatform?.isAndroid?.()) {
+      await saveConvertedBlobNative(blob, safeName);
+      return;
+    }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${state.book.title}_notes.md`;
+    a.download = safeName;
     a.click();
     URL.revokeObjectURL(a.href);
   });
@@ -3446,7 +4049,14 @@
     const num = parseInt(els.progressSlider.value, 10);
     if (Number.isFinite(num)) goToPage(num - 1);
   });
+  let androidImmersiveOn = false;
   els.fullscreenBtn.addEventListener("click", () => {
+    if (window.ShimiPlatform?.isAndroid?.()) {
+      androidImmersiveOn = !androidImmersiveOn;
+      window.ShimiPlatform.setImmersiveMode(androidImmersiveOn);
+      els.fullscreenBtn.classList.toggle("active-toggle", androidImmersiveOn);
+      return;
+    }
     if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
     else document.exitFullscreen().catch(() => {});
   });
@@ -3555,13 +4165,23 @@
   });
 
   let dragCounter = 0;
-  window.addEventListener("dragenter", (e) => { e.preventDefault(); dragCounter++; els.dropOverlay.hidden = false; });
-  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("dragenter", (e) => {
+    if (draggedBookId || !e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    dragCounter++;
+    els.dropOverlay.hidden = false;
+  });
+  window.addEventListener("dragover", (e) => {
+    if (draggedBookId || !e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+  });
   window.addEventListener("dragleave", () => {
+    if (draggedBookId) return;
     dragCounter--;
     if (dragCounter <= 0) { dragCounter = 0; els.dropOverlay.hidden = true; }
   });
   window.addEventListener("drop", (e) => {
+    if (draggedBookId || !e.dataTransfer?.files?.length) return;
     e.preventDefault();
     dragCounter = 0;
     els.dropOverlay.hidden = true;
@@ -3575,12 +4195,226 @@
     resizeTimer = setTimeout(() => { if (state.book) refreshCurrentView(); }, 180);
   });
 
+  // =========================================================
+  // MOBILE BOTTOM SHEET, TOUCH GESTURES, FOLDABLE & ANDROID HOOKS
+  // =========================================================
+  function closeMobileSheet() {
+    if (els.mobileMenuSheet) els.mobileMenuSheet.hidden = true;
+    if (els.mobileSheetBackdrop) els.mobileSheetBackdrop.hidden = true;
+  }
+
+  function openMobileSheet() {
+    if (!els.mobileMenuSheet || !els.mobileSheetGrid) return;
+    els.mobileSheetGrid.innerHTML = "";
+    const hasBook = Boolean(state.book);
+    const items = [];
+
+    if (hasBook) {
+      items.push(
+        { icon: "🔍+", label: L("تكبير", "Zoom In"), onClick: () => adjustBookZoom(1) },
+        { icon: "🔍−", label: L("تصغير", "Zoom Out"), onClick: () => adjustBookZoom(-1) },
+        { icon: "🔎", label: L("عدسة التكبير", "Magnifier"), active: state.magnifierOn, onClick: () => setMagnifier(!state.magnifierOn) },
+        { icon: "☀️", label: L("راحة العين", "Eye Care"), onClick: () => { els.eyeCarePanel.hidden = false; } },
+        { icon: "👁️", label: L("وضع التركيز", "Focus Mode"), active: state.focusMode, onClick: () => els.focusModeBtn.click() }
+      );
+      if (state.book.type === "pdf" || state.book.isComic) {
+        items.push(
+          { icon: "✂️", label: L("قص الهوامش", "Auto-Crop"), active: state.autoCrop, onClick: () => els.pdfCropBtn.click() },
+          { icon: "📷", label: L("حفظ الصفحة", "Save Page"), onClick: () => els.exportPageBtn.click() }
+        );
+      }
+      if (!state.book.isComic) {
+        items.push({ icon: "🗣️", label: L("قراءة صوتية", "Read Aloud"), active: state.ttsPlaying, onClick: () => { els.ttsPanel.hidden = false; } });
+      }
+      items.push({
+        icon: "⇄",
+        label: L("اتجاه القراءة", "Direction"),
+        onClick: () => {
+          const order = ["auto", "rtl", "ltr"];
+          const next = order[(order.indexOf(state.dirSetting) + 1) % order.length];
+          state.dirSetting = next;
+          els.dirSelect.value = next;
+          refreshCurrentView();
+        },
+      });
+    }
+
+    items.push(
+      {
+        icon: "🎨",
+        label: L("تغيير المظهر", "Cycle Theme"),
+        onClick: () => {
+          const themes = ["light", "sepia", "dark", "amoled"];
+          applyTheme(themes[(themes.indexOf(state.theme) + 1) % themes.length]);
+        },
+      },
+      { icon: "📊", label: L("الإحصائيات", "Stats"), onClick: () => els.statsBtn.click() },
+      { icon: "⛶", label: L("ملء الشاشة", "Fullscreen"), onClick: () => els.fullscreenBtn.click() }
+    );
+
+    for (const it of items) {
+      const btn = document.createElement("button");
+      btn.className = `mobile-sheet-item ${it.active ? "active-toggle" : ""}`;
+      btn.innerHTML = `<span class="ms-icon">${it.icon}</span><span>${it.label}</span>`;
+      btn.addEventListener("click", () => {
+        closeMobileSheet();
+        it.onClick();
+      });
+      els.mobileSheetGrid.appendChild(btn);
+    }
+    els.mobileSheetBackdrop.hidden = false;
+    els.mobileMenuSheet.hidden = false;
+  }
+
+  if (els.mobileMenuBtn) els.mobileMenuBtn.addEventListener("click", openMobileSheet);
+  if (els.mobileSheetBackdrop) els.mobileSheetBackdrop.addEventListener("click", closeMobileSheet);
+
+  // Touch Magnifier & Pinch-to-Zoom on readerMain
+  let pinchStartDist = 0;
+  let pinchStartZoom = 100;
+  function updateMagnifierAt(clientX, clientY) {
+    if (!state.magnifierOn || !state.book) return;
+    els.readerMain.dispatchEvent(new MouseEvent("mousemove", { clientX, clientY, bubbles: false }));
+  }
+
+  els.readerMain.addEventListener("touchstart", (e) => {
+    if (!state.book) return;
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStartDist = Math.hypot(dx, dy);
+      pinchStartZoom = state.book.type === "epub" ? state.fontSize : state.pdfZoom;
+    } else if (e.touches.length === 1 && state.magnifierOn) {
+      updateMagnifierAt(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  }, { passive: true });
+
+  els.readerMain.addEventListener("touchmove", (e) => {
+    if (!state.book) return;
+    if (e.touches.length === 2 && pinchStartDist > 0) {
+      e.preventDefault();
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const scale = Math.hypot(dx, dy) / pinchStartDist;
+      if (state.book.type !== "epub") {
+        state.pdfZoom = Math.min(250, Math.max(70, Math.round(pinchStartZoom * scale)));
+        if (state.mode === "flip") applyBookFrameTransform();
+        updateZoomLabel();
+      }
+    } else if (e.touches.length === 1 && state.magnifierOn) {
+      e.preventDefault();
+      updateMagnifierAt(e.touches[0].clientX, e.touches[0].clientY);
+    }
+  }, { passive: false });
+
+  els.readerMain.addEventListener("touchend", (e) => {
+    if (pinchStartDist > 0 && e.touches.length < 2) {
+      pinchStartDist = 0;
+      if (state.book && state.book.type !== "epub" && state.mode !== "flip") refreshCurrentView();
+    }
+    if (state.magnifierOn && e.touches.length === 0) {
+      els.magnifierLens.hidden = true;
+    }
+  });
+
+  // Foldable Device Posture Support (Galaxy Z Fold / Pixel Fold / Dual-Screen)
+  window.onFoldStateChange = function (info) {
+    if (!info) return;
+    const posture = info.posture || "flat";
+    const hingeW = Number(info.hingeWidth || 0);
+    document.body.classList.remove("fold-book-posture", "fold-tabletop-posture", "fold-folded");
+    if (posture === "book") {
+      document.body.classList.add("fold-book-posture");
+      document.documentElement.style.setProperty("--hinge-width", `${Math.max(24, hingeW)}px`);
+      document.documentElement.style.setProperty("--hinge-gap", `${Math.max(0, Math.round(hingeW * 0.4))}px`);
+      if (state.book && state.mode !== "flip") setMode("flip");
+      else if (state.book) refreshCurrentView();
+    } else if (posture === "tabletop") {
+      document.body.classList.add("fold-tabletop-posture");
+      if (state.book) refreshCurrentView();
+    } else if (posture === "folded") {
+      document.body.classList.add("fold-folded");
+      if (state.book) refreshCurrentView();
+    } else {
+      document.documentElement.style.removeProperty("--hinge-width");
+      document.documentElement.style.removeProperty("--hinge-gap");
+      if (state.book) refreshCurrentView();
+    }
+  };
+
+  // Android "Open With Shimi" External File Hook
+  window.onOpenExternalFile = async function (fileInfo) {
+    if (!fileInfo?.token || !fileInfo?.name) return;
+    els.introModal.hidden = true;
+    els.loadingText.textContent = L(`جاري فتح "${fileInfo.name}"...`, `Opening "${fileInfo.name}"...`);
+    els.loadingOverlay.hidden = false;
+    try {
+      const buffer = await window.ShimiPlatform.readLocalFileBuffer(fileInfo.token);
+      const id = `${fileInfo.name}_${fileInfo.size || buffer.byteLength}`;
+      const existing = await ReaderStorage.getBook(id);
+      const book = await BookEngine.loadBuffer(buffer, fileInfo.name);
+      const coverDataUrl = existing?.coverDataUrl || (await book.getCoverDataUrl());
+      await ReaderStorage.saveBook({
+        id,
+        fileName: fileInfo.name,
+        title: existing?.title || book.title,
+        type: book.type,
+        folder: existing?.folder || "كتب فردية",
+        categories: existing?.categories?.length ? existing.categories : (book.comicGenres?.length ? book.comicGenres : []),
+        author: existing?.author || book.author || "",
+        year: existing?.year || book.year || "",
+        publisher: existing?.publisher || book.publisher || "",
+        synopsis: existing?.synopsis || book.synopsis || "",
+        buffer,
+        coverDataUrl,
+        totalPages: book.totalPages,
+        lastPage: existing?.lastPage || 0,
+        lastOpened: Date.now(),
+      });
+      await activateBook(book, id, existing?.lastPage || 0);
+    } catch (err) {
+      console.error(err);
+      uiAlert(err?.message || L("تعذر فتح الملف.", "Failed to open file."));
+    } finally {
+      els.loadingOverlay.hidden = true;
+    }
+  };
+
+  // Android Hardware / Gesture Back Button Handler
+  window.__shimiHandleBack = function () {
+    if (!els.customDialogModal?.hidden) { els.customDialogCancelBtn.click(); return true; }
+    if (!els.mobileMenuSheet?.hidden) { closeMobileSheet(); return true; }
+    if (!els.categoryModal.hidden) { els.categoryModal.hidden = true; return true; }
+    if (!els.bookDetailsModal.hidden) { els.bookDetailsModal.hidden = true; return true; }
+    if (!els.converterModal.hidden) { els.converterModal.hidden = true; return true; }
+    if (!els.statsModal.hidden) { els.statsModal.hidden = true; return true; }
+    if (!els.shortcutsModal.hidden) { els.shortcutsModal.hidden = true; return true; }
+    if (els.tocDrawer.classList.contains("open") || els.searchDrawer.classList.contains("open") || els.notesDrawer.classList.contains("open")) {
+      closeAllDrawers();
+      return true;
+    }
+    if (state.focusMode) { els.focusModeBtn.click(); return true; }
+    if (state.book) { showLibrary(); return true; }
+    if (state.activeFolder !== "ALL") {
+      state.activeFolder = "ALL";
+      renderBookshelf();
+      return true;
+    }
+    return false;
+  };
+
   // Init
+  if (window.ShimiPlatform?.isAndroid?.() && els.shortcutsBtn) {
+    els.shortcutsBtn.hidden = true;
+  }
+  applyDeviceReadingConstraints();
   ReaderI18n.apply(ReaderI18n.lang);
   applyTheme(state.theme);
   applyEyeCare();
   updateSoundBtn();
   syncTypoUI();
   setMode(state.mode, true);
-  renderBookshelf();
+  renderBookshelf().then(() => autoSyncWatchedFolders(false));
+  setInterval(() => autoSyncWatchedFolders(false), 15000);
+  window.addEventListener("focus", () => autoSyncWatchedFolders(false));
 })();

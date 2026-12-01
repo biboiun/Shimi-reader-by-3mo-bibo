@@ -1,6 +1,6 @@
-# Shimi
+# Shimi v0.3.1
 
-**Shimi** is a lightweight desktop & web reader for **EPUB, PDF, CBR, and CBZ** — built for books, light novels, manga, and comics with bilingual **Arabic / English** UI support.
+**Shimi** is a lightweight cross-platform reader for **Windows, Web, and Android (Phones, Tablets & Foldables)** supporting **EPUB, PDF, CBR, and CBZ** — built for books, light novels, manga, and comics with bilingual **Arabic / English** UI support.
 
 ## Features
 
@@ -16,6 +16,8 @@
   - Export current page as image (`📷`)
 - **Book & Library Management:**
   - Local library persistence (IndexedDB) with series folders, covers, reading progress, and reading stats
+  - **Auto-Synced Series Folders** (Desktop): automatically detects and imports newly added books/chapters (`EPUB`, `PDF`, `CBR`, `CBZ`) from linked local folders
+  - **Custom Chapter Ordering & Inline Renaming:** reorder chapters/volumes freely (`⬆️` / `⬇️`) and rename chapter display titles directly from the series list
   - Bookmarks, highlights, notes export (Markdown), and JSON backup/restore
   - Online metadata & genre lookup (J-Novel Club, AniList, MyAnimeList, Goodreads, Open Library, Google Books)
   - Built-in converter: `PDF ↔ EPUB`, `CBR/CBZ → PDF`, and `CBR → CBZ`
@@ -42,4 +44,20 @@ Or double-click `Start Book Reader.bat` on Windows.
 pip install pyinstaller
 python -m PyInstaller --noconfirm Shimi.spec
 ```
-The compiled executable will be generated in `dist/Shimi.exe`.
+The compiled application will be generated in `dist/Shimi/Shimi.exe` (one-directory mode with UPX disabled to minimize antivirus false positives).
+
+## Android App (Phones, Tablets & Foldables)
+
+The native Kotlin Android wrapper lives in the [`android/`](./android) folder and shares the exact same reader engine with native Android bridges for:
+- **Phones, Tablets & Foldables:** Mobile Bottom Sheet, touch Pinch-to-Zoom, fast GPU 2D page slide, touch magnifying lens, touch drag-to-reorder, and **Jetpack WindowManager** hinge/posture adaptation (`Book` & `Tabletop` modes on Galaxy Z Fold / Pixel Fold).
+- **Auto-Synced Folders (SAF):** Persistent folder access with automatic discovery of newly added chapters.
+- **Native CBR (RAR4/RAR5/7z) Extractor:** Single-pass archive extraction via `7-Zip-JBinding-4Android` with `ComicInfo.xml` support.
+- **Native Android TTS & File Export:** Uses Android `TextToSpeech`, `Open With Shimi` intent filters, and SAF document export.
+
+### Building the Android APK
+- **GitHub Actions (No setup needed):** Go to the **Actions** tab → **Build Shimi Android APK** → download the generated `Shimi-v0.3.1-Android-APK` artifact.
+- **Android Studio:** Open the `android/` directory and select **Build → Build APK(s)**.
+
+## Antivirus / SmartScreen Note
+
+Pre-built Windows `.exe` packages created with PyInstaller without a paid Code Signing certificate may occasionally trigger false-positive warnings in some antivirus engines or Windows SmartScreen. You can always inspect the source code in this repository and run the app directly via Python (`python desktop_app.py` or `python server.py`).

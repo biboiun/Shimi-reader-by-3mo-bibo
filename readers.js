@@ -275,7 +275,8 @@ class PdfBook {
     const page = await this.pdfDoc.getPage(orig + 1);
     const baseViewport = page.getViewport({ scale: 1 });
     const scale = Math.min(availW / baseViewport.width, availH / baseViewport.height);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxDpr = window.ShimiPlatform?.isAndroid?.() ? 1.35 : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     const viewport = page.getViewport({ scale: scale * dpr });
     const rawCanvas = document.createElement("canvas");
@@ -706,7 +707,25 @@ class EpubBook {
       const isImageOnly = !hasText && /<(img|svg)/i.test(ch.html);
 
       if (isImageOnly) {
-        pages.push({ chapterIndex: c, localPage: 0, totalInChapter: 1, isBlank: false, isImageOnly: true });
+        const tmp = document.createElement("div");
+        tmp.innerHTML = ch.html;
+        const mediaNodes = Array.from(tmp.querySelectorAll("svg, img")).filter(
+          (el) => el.tagName.toLowerCase() !== "img" || !el.closest("svg")
+        );
+        if (mediaNodes.length > 1) {
+          for (let m = 0; m < mediaNodes.length; m++) {
+            pages.push({
+              chapterIndex: c,
+              localPage: m,
+              totalInChapter: mediaNodes.length,
+              isBlank: false,
+              isImageOnly: true,
+              imageIndex: m,
+            });
+          }
+        } else {
+          pages.push({ chapterIndex: c, localPage: 0, totalInChapter: 1, isBlank: false, isImageOnly: true });
+        }
       } else {
         measurer.innerHTML = ch.html;
         const totalCols = Math.max(1, Math.round(measurer.scrollWidth / innerW));
@@ -761,7 +780,18 @@ class EpubBook {
 
     if (pageInfo.isImageOnly) {
       viewport.style.cssText = "display:flex;align-items:center;justify-content:center;width:100%;height:100%;";
-      viewport.innerHTML = chapter.html;
+      if (typeof pageInfo.imageIndex === "number") {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = chapter.html;
+        const mediaNodes = Array.from(tmp.querySelectorAll("svg, img")).filter(
+          (el) => el.tagName.toLowerCase() !== "img" || !el.closest("svg")
+        );
+        const chosen = mediaNodes[pageInfo.imageIndex];
+        if (chosen) viewport.appendChild(chosen.cloneNode(true));
+        else viewport.innerHTML = chapter.html;
+      } else {
+        viewport.innerHTML = chapter.html;
+      }
       viewport.querySelectorAll("img, svg").forEach((el) => {
         el.style.maxWidth = "100%";
         el.style.maxHeight = "100%";
@@ -982,14 +1012,20 @@ class ComicBook {
       }
     }
 
-    // Backend streaming extractor for RAR4/RAR5/7z/CBR
-    const resp = await fetch(`/api/comic/open?name=${encodeURIComponent(fileName)}`, {
-      method: "POST",
-      body: arrayBuffer,
-    });
-    const data = await resp.json().catch(() => ({ ok: false, error: "تعذر قراءة رد الخادم." }));
-    if (!resp.ok || !data.ok || !data.pageCount) {
-      throw new Error(data.error || "تعذر فتح ملف الكوميكس (CBR/CBZ).");
+    // Backend / Native Archive Extractor for RAR4/RAR5/7z/CBR
+    const data = window.ShimiPlatform
+      ? await window.ShimiPlatform.openComicArchive(arrayBuffer, fileName)
+      : await (async () => {
+          const resp = await fetch(`/api/comic/open?name=${encodeURIComponent(fileName)}`, {
+            method: "POST",
+            body: arrayBuffer,
+          });
+          const j = await resp.json().catch(() => ({ ok: false, error: "تعذر قراءة رد الخادم." }));
+          if (!resp.ok || !j.ok || !j.pageCount) throw new Error(j.error || "تعذر فتح ملف الكوميكس (CBR/CBZ).");
+          return j;
+        })();
+    if (!data || !data.ok || !data.pageCount) {
+      throw new Error(data?.error || "تعذر فتح ملف الكوميكس (CBR/CBZ).");
     }
 
     return new ComicBook({
@@ -1035,7 +1071,9 @@ class ComicBook {
       this._urlCache.set(pageIndex, url);
       return url;
     } else {
-      const url = `/api/comic/page?session=${encodeURIComponent(this._sessionId)}&index=${pageIndex}`;
+      const url = window.ShimiPlatform
+        ? window.ShimiPlatform.getComicPageUrl(this._sessionId, pageIndex)
+        : `/api/comic/page?session=${encodeURIComponent(this._sessionId)}&index=${pageIndex}`;
       this._urlCache.set(pageIndex, url);
       return url;
     }
@@ -1064,7 +1102,8 @@ class ComicBook {
     this._metaCache.set(pageIndex, meta);
 
     // Keep decoded Image cache bounded to avoid high RAM usage on huge volumes
-    if (this._imgCache.size >= 24) {
+    const maxCache = window.ShimiPlatform?.isAndroid?.() ? 14 : 24;
+    if (this._imgCache.size >= maxCache) {
       const oldestKey = this._imgCache.keys().next().value;
       this._imgCache.delete(oldestKey);
     }
@@ -1286,7 +1325,8 @@ class ComicBook {
     if (this._sessionId) {
       const sid = this._sessionId;
       this._sessionId = null;
-      fetch(`/api/comic/close?session=${encodeURIComponent(sid)}`, { method: "POST" }).catch(() => {});
+      if (window.ShimiPlatform) window.ShimiPlatform.closeComicSession(sid);
+      else fetch(`/api/comic/close?session=${encodeURIComponent(sid)}`, { method: "POST" }).catch(() => {});
     }
   }
 }
