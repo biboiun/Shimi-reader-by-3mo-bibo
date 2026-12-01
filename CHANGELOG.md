@@ -1,6 +1,5 @@
 # Changelog
 
-<<<<<<< HEAD
 ## [v0.3.1] - 2026-12-01
 
 ### 📱 Android Port (Phones, Tablets & Foldables)
@@ -22,8 +21,6 @@
 
 ---
 
-=======
->>>>>>> 1fd73bbb6375c5758f5f5af12329a501d63f8a8a
 ## [v0.3] - 2026-12-01
 
 ### ✨ New Features
