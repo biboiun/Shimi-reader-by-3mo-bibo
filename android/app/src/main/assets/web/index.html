@@ -509,15 +509,16 @@
           <span>⚙️ وضع التحويل (من PDF إلى EPUB)</span>
           <select class="select-ctrl" id="convPdfModeSelect">
             <option value="auto">تلقائي (نص + صور للصفحات المصورة)</option>
-            <option value="ocr">🔍 استخراج النص بالـ OCR (عربي / إنجليزي / ياباني)</option>
+            <option value="gemini_ocr">✨ ذكاء اصطناعي Gemini AI (أعلى دقة 99% — عربي / إنجليزي / ياباني)</option>
+            <option value="ocr">🔍 OCR محلي مجاني عالي الدقة (بدون مفتاح — عربي / إنجليزي / ياباني)</option>
             <option value="image">صفحات كصور (يحافظ على التنسيق 100%)</option>
           </select>
         </label>
         <label class="meta-field" id="convOcrLangRow" hidden>
           <span>🌐 لغة الـ OCR (التعرّف الضوئي على النص)</span>
           <select class="select-ctrl" id="convOcrLangSelect">
+            <option value="ara">عربي فقط (Arabic — الأفضل للكتب العربية)</option>
             <option value="ara+eng">عربي + إنجليزي (Arabic + English)</option>
-            <option value="ara">عربي فقط (Arabic)</option>
             <option value="eng">إنجليزي فقط (English)</option>
             <option value="jpn">ياباني (Japanese)</option>
             <option value="jpn+eng">ياباني + إنجليزي (Japanese + English)</option>
@@ -525,6 +526,13 @@
             <option value="ara+eng+jpn">الكل: عربي + إنجليزي + ياباني</option>
           </select>
         </label>
+        <div class="meta-field" id="convGeminiKeyRow" hidden>
+          <span style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span>🔑 مفتاح Gemini API (مجاني ويُحفظ تلقائياً)</span>
+            <button type="button" class="btn" id="getGeminiKeyBtn" style="font-size:11.5px;padding:2px 8px;">احصل على مفتاح مجاني ↗</button>
+          </span>
+          <input type="password" class="select-ctrl" id="convGeminiKeyInput" placeholder="AIzaSy..." autocomplete="off" />
+        </div>
         <label class="meta-field" id="convComicTargetRow" hidden>
           <span>⚙️ صيغة التحويل المطلوبة للكوميكس</span>
           <select class="select-ctrl" id="convComicTargetSelect">

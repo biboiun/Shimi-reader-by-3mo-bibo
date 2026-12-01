@@ -155,6 +155,9 @@
     convPdfModeSelect: $("convPdfModeSelect"),
     convOcrLangRow: $("convOcrLangRow"),
     convOcrLangSelect: $("convOcrLangSelect"),
+    convGeminiKeyRow: $("convGeminiKeyRow"),
+    convGeminiKeyInput: $("convGeminiKeyInput"),
+    getGeminiKeyBtn: $("getGeminiKeyBtn"),
     convComicTargetRow: $("convComicTargetRow"),
     convComicTargetSelect: $("convComicTargetSelect"),
     convAddToLib: $("convAddToLib"),
@@ -3305,6 +3308,7 @@
     if (!convSource) {
       els.convPdfModeRow.hidden = true;
       if (els.convOcrLangRow) els.convOcrLangRow.hidden = true;
+      if (els.convGeminiKeyRow) els.convGeminiKeyRow.hidden = true;
       els.convComicTargetRow.hidden = true;
       els.startConvertBtn.disabled = true;
       els.convStatusText.textContent = "";
@@ -3312,14 +3316,19 @@
     }
     const isPdf = convSource.type === "pdf";
     const isComic = convSource.type === "cbr" || convSource.type === "cbz";
+    const pdfMode = els.convPdfModeSelect.value;
+    const isOcrMode = pdfMode === "ocr" || pdfMode === "gemini_ocr";
     els.convPdfModeRow.hidden = !isPdf;
     if (els.convOcrLangRow) {
-      els.convOcrLangRow.hidden = !(isPdf && els.convPdfModeSelect.value === "ocr");
+      els.convOcrLangRow.hidden = !(isPdf && isOcrMode);
+    }
+    if (els.convGeminiKeyRow) {
+      els.convGeminiKeyRow.hidden = !(isPdf && pdfMode === "gemini_ocr");
     }
     els.convComicTargetRow.hidden = !isComic;
     els.startConvertBtn.disabled = false;
     if (isPdf) {
-      const ocrTag = els.convPdfModeSelect.value === "ocr" ? " [OCR]" : "";
+      const ocrTag = pdfMode === "gemini_ocr" ? " [Gemini AI OCR]" : (pdfMode === "ocr" ? " [OCR]" : "");
       els.convStatusText.textContent = L(`جاهز للتحويل: PDF ← EPUB${ocrTag} (${convSource.fileName})`, `Ready: PDF → EPUB${ocrTag} (${convSource.fileName})`);
     } else if (isComic) {
       const target = els.convComicTargetSelect.value.toUpperCase();
@@ -3337,6 +3346,9 @@
     els.convFileInput.value = "";
     els.convProgressBar.hidden = true;
     els.convProgressFill.style.width = "0%";
+    if (els.convGeminiKeyInput) {
+      els.convGeminiKeyInput.value = localStorage.getItem("shimi_gemini_api_key") || "";
+    }
     els.convLibrarySelect.innerHTML = `<option value="">${L("-- اختر كتاباً --", "-- Select a book --")}</option>`;
     const books = await ReaderStorage.getAllBooks();
     for (const b of books) {
@@ -3363,6 +3375,14 @@
   });
 
   els.convPdfModeSelect.addEventListener("change", () => updateConvSourceUI());
+  if (els.convGeminiKeyInput) {
+    els.convGeminiKeyInput.addEventListener("input", () => {
+      localStorage.setItem("shimi_gemini_api_key", els.convGeminiKeyInput.value.trim());
+    });
+  }
+  if (els.getGeminiKeyBtn) {
+    els.getGeminiKeyBtn.addEventListener("click", () => openExternalUrl("https://aistudio.google.com/apikey"));
+  }
   els.convComicTargetSelect.addEventListener("change", () => updateConvSourceUI());
 
   els.exportPageBtn.addEventListener("click", async () => {
@@ -3422,8 +3442,10 @@
     try {
       let res;
       if (convSource.type === "pdf") {
-        const ocrLang = els.convOcrLangSelect ? els.convOcrLangSelect.value : "ara+eng";
-        res = await BookConverter.pdfToEpub(convSource.buffer, convSource.fileName, onProg, els.convPdfModeSelect.value, ocrLang);
+        const ocrLang = els.convOcrLangSelect ? els.convOcrLangSelect.value : "ara";
+        const geminiKey = els.convGeminiKeyInput ? els.convGeminiKeyInput.value.trim() : "";
+        if (geminiKey) localStorage.setItem("shimi_gemini_api_key", geminiKey);
+        res = await BookConverter.pdfToEpub(convSource.buffer, convSource.fileName, onProg, els.convPdfModeSelect.value, ocrLang, geminiKey);
       } else if (convSource.type === "cbr" || convSource.type === "cbz") {
         const target = els.convComicTargetSelect.value;
         res = target === "cbz"
