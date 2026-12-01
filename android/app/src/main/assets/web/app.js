@@ -143,6 +143,8 @@
     introTiktokBtn: $("introTiktokBtn"),
     introKofiBtn: $("introKofiBtn"),
     closeIntroBtn: $("closeIntroBtn"),
+    aboutBtn: $("aboutBtn"),
+    topAboutBtn: $("topAboutBtn"),
     openConverterBtn: $("openConverterBtn"),
     converterModal: $("converterModal"),
     closeConvBtn: $("closeConvBtn"),
@@ -151,6 +153,8 @@
     convLibrarySelect: $("convLibrarySelect"),
     convPdfModeRow: $("convPdfModeRow"),
     convPdfModeSelect: $("convPdfModeSelect"),
+    convOcrLangRow: $("convOcrLangRow"),
+    convOcrLangSelect: $("convOcrLangSelect"),
     convComicTargetRow: $("convComicTargetRow"),
     convComicTargetSelect: $("convComicTargetSelect"),
     convAddToLib: $("convAddToLib"),
@@ -1108,7 +1112,10 @@
     els.continueBanner.hidden = true;
     els.folderPills.innerHTML = "";
     els.foldersContainer.innerHTML = "";
-    if (!allBooks.length) return;
+    if (!allBooks.length) {
+      state.activeFolder = "ALL";
+      return;
+    }
 
     // Render Continue Reading Banner for most recently opened book
     const recent = allBooks.find((b) => getBookStatus(b).key === "reading") || allBooks[0];
@@ -1147,6 +1154,12 @@
           catCountMap.set(c, (catCountMap.get(c) || 0) + 1);
         }
       }
+    }
+
+    // If the currently open folder/series no longer has any books (e.g., last standalone book was deleted),
+    // automatically return to the main library view so the user never gets stuck.
+    if (state.activeFolder !== "ALL" && !folderMap.has(state.activeFolder)) {
+      state.activeFolder = "ALL";
     }
 
     // Category Pills Bar (replaces folder names with categories)
@@ -1345,6 +1358,30 @@
       }
       group.appendChild(stacked);
       els.foldersContainer.appendChild(group);
+    }
+
+    // Safety net: if inside a folder and filters hid all items, still show a Back button to return to the library.
+    if (state.activeFolder !== "ALL" && els.foldersContainer.children.length === 0) {
+      const emptyGroup = document.createElement("div");
+      emptyGroup.className = "folder-group";
+      const header = document.createElement("div");
+      header.className = "folder-group-header";
+      header.innerHTML = `
+        <div class="folder-group-title">
+          <button class="btn folder-back-btn">${L("→ رجوع للسلاسل", "← Back to Series")}</button>
+          <span>📚 ${T_GENRE(state.activeFolder)}</span>
+        </div>
+        <div class="folder-meta-right">
+          <span class="folder-count">${L("لا توجد كتب مطابقة للفلتر", "No matching books")}</span>
+        </div>
+      `;
+      header.querySelector(".folder-back-btn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.activeFolder = "ALL";
+        renderBookshelf();
+      });
+      emptyGroup.appendChild(header);
+      els.foldersContainer.appendChild(emptyGroup);
     }
   }
 
@@ -3222,6 +3259,19 @@
     localStorage.setItem("shimi_intro_seen", "1");
     els.introModal.hidden = true;
   });
+  const openAboutModal = () => {
+    if (els.introModal) els.introModal.hidden = false;
+  };
+  if (els.aboutBtn) els.aboutBtn.addEventListener("click", openAboutModal);
+  if (els.topAboutBtn) els.topAboutBtn.addEventListener("click", openAboutModal);
+  if (els.introModal) {
+    els.introModal.addEventListener("click", (e) => {
+      if (e.target === els.introModal) {
+        localStorage.setItem("shimi_intro_seen", "1");
+        els.introModal.hidden = true;
+      }
+    });
+  }
 
   // Book Converter (PDF <-> EPUB)
   let convSource = null; // { buffer, fileName, type }
@@ -3254,6 +3304,7 @@
     lastConvertedResult = null;
     if (!convSource) {
       els.convPdfModeRow.hidden = true;
+      if (els.convOcrLangRow) els.convOcrLangRow.hidden = true;
       els.convComicTargetRow.hidden = true;
       els.startConvertBtn.disabled = true;
       els.convStatusText.textContent = "";
@@ -3262,10 +3313,14 @@
     const isPdf = convSource.type === "pdf";
     const isComic = convSource.type === "cbr" || convSource.type === "cbz";
     els.convPdfModeRow.hidden = !isPdf;
+    if (els.convOcrLangRow) {
+      els.convOcrLangRow.hidden = !(isPdf && els.convPdfModeSelect.value === "ocr");
+    }
     els.convComicTargetRow.hidden = !isComic;
     els.startConvertBtn.disabled = false;
     if (isPdf) {
-      els.convStatusText.textContent = L(`جاهز للتحويل: PDF ← EPUB (${convSource.fileName})`, `Ready: PDF → EPUB (${convSource.fileName})`);
+      const ocrTag = els.convPdfModeSelect.value === "ocr" ? " [OCR]" : "";
+      els.convStatusText.textContent = L(`جاهز للتحويل: PDF ← EPUB${ocrTag} (${convSource.fileName})`, `Ready: PDF → EPUB${ocrTag} (${convSource.fileName})`);
     } else if (isComic) {
       const target = els.convComicTargetSelect.value.toUpperCase();
       els.convStatusText.textContent = L(
@@ -3307,6 +3362,7 @@
     updateConvSourceUI();
   });
 
+  els.convPdfModeSelect.addEventListener("change", () => updateConvSourceUI());
   els.convComicTargetSelect.addEventListener("change", () => updateConvSourceUI());
 
   els.exportPageBtn.addEventListener("click", async () => {
@@ -3350,19 +3406,24 @@
     els.convProgressBar.hidden = false;
     els.convProgressFill.style.width = "0%";
 
-    const onProg = (done, total) => {
+    const onProg = (done, total, customStatus) => {
       const pct = Math.round((done / Math.max(1, total)) * 100);
       els.convProgressFill.style.width = `${pct}%`;
-      els.convStatusText.textContent = L(
-        `جاري التحويل... صفحة ${done} من ${total} (${pct}%)`,
-        `Converting... page ${done} of ${total} (${pct}%)`
-      );
+      if (customStatus) {
+        els.convStatusText.textContent = customStatus;
+      } else {
+        els.convStatusText.textContent = L(
+          `جاري التحويل... صفحة ${done} من ${total} (${pct}%)`,
+          `Converting... page ${done} of ${total} (${pct}%)`
+        );
+      }
     };
 
     try {
       let res;
       if (convSource.type === "pdf") {
-        res = await BookConverter.pdfToEpub(convSource.buffer, convSource.fileName, onProg, els.convPdfModeSelect.value);
+        const ocrLang = els.convOcrLangSelect ? els.convOcrLangSelect.value : "ara+eng";
+        res = await BookConverter.pdfToEpub(convSource.buffer, convSource.fileName, onProg, els.convPdfModeSelect.value, ocrLang);
       } else if (convSource.type === "cbr" || convSource.type === "cbz") {
         const target = els.convComicTargetSelect.value;
         res = target === "cbz"
@@ -3414,7 +3475,8 @@
       }
     } catch (err) {
       console.error(err);
-      els.convStatusText.textContent = L("حدث خطأ أثناء التحويل.", "Conversion failed.");
+      const detail = err?.message ? ` (${err.message})` : "";
+      els.convStatusText.textContent = L("حدث خطأ أثناء التحويل.", "Conversion failed.") + detail;
     } finally {
       els.startConvertBtn.disabled = false;
     }

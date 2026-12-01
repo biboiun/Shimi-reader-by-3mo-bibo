@@ -29,7 +29,49 @@ window.BookConverter = {
     return lines;
   },
 
-  async pdfToEpub(buffer, fileName, onProgress, mode = "auto") {
+  async ensureTesseract() {
+    if (window.Tesseract?.createWorker) return window.Tesseract;
+    await new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[data-shimi-tesseract="1"]');
+      if (existing) {
+        existing.addEventListener("load", resolve, { once: true });
+        existing.addEventListener("error", reject, { once: true });
+        return;
+      }
+      const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+      s.dataset.shimiTesseract = "1";
+      s.onload = resolve;
+      s.onerror = () => reject(new Error("تعذر تحميل محرك الـ OCR (تأكد من الاتصال بالإنترنت في أول استخدام)."));
+      document.head.appendChild(s);
+    });
+    if (!window.Tesseract?.createWorker) {
+      throw new Error("محرك الـ OCR غير متاح حالياً.");
+    }
+    return window.Tesseract;
+  },
+
+  ocrTextToParagraphs(rawText, ocrLang) {
+    if (!rawText) return [];
+    const normalized = rawText.replace(/\r\n/g, "\n").trim();
+    if (!normalized) return [];
+    const isJapanese = String(ocrLang || "").includes("jpn");
+    const blocks = normalized.split(/\n{2,}/);
+    const out = [];
+    for (const blk of blocks) {
+      const cleanedLines = blk
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (!cleanedLines.length) continue;
+      // Japanese doesn't use spaces between wrapped lines
+      const joined = isJapanese ? cleanedLines.join("") : cleanedLines.join(" ");
+      out.push(joined.replace(/\s{2,}/g, " ").trim());
+    }
+    return out;
+  },
+
+  async pdfToEpub(buffer, fileName, onProgress, mode = "auto", ocrLang = "ara+eng") {
     const pdfDoc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
     const total = pdfDoc.numPages;
     const baseName = fileName.replace(/\.pdf$/i, "");
@@ -53,7 +95,23 @@ window.BookConverter = {
     }
     const arCount = (sample.match(/[\u0600-\u06FF]/g) || []).length;
     const laCount = (sample.match(/[A-Za-z]/g) || []).length;
-    const dir = arCount > laCount * 0.5 || /[\u0600-\u06FF]/.test(title) ? "rtl" : "ltr";
+    const langStr = String(ocrLang || "ara+eng");
+    const ocrPrefersRtl = mode === "ocr" && langStr.startsWith("ara");
+    const dir = arCount > laCount * 0.5 || /[\u0600-\u06FF]/.test(title) || (sample.trim().length < 30 && ocrPrefersRtl) ? "rtl" : "ltr";
+    const docLang = langStr.includes("jpn") && !langStr.includes("ara") ? "ja" : (dir === "rtl" ? "ar" : "en");
+
+    let ocrWorker = null;
+    if (mode === "ocr") {
+      if (onProgress) onProgress(0, total, "جاري تحميل محرك الـ OCR ونموذج اللغة...");
+      const Tesseract = await this.ensureTesseract();
+      ocrWorker = await Tesseract.createWorker(langStr, 1, {
+        logger: (m) => {
+          if (onProgress && m?.status && typeof m.progress === "number" && m.status.includes("loading")) {
+            onProgress(0, total, `جاري تجهيز نموذج اللغة (${Math.round(m.progress * 100)}%)...`);
+          }
+        },
+      });
+    }
 
     const zip = new JSZip();
     zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
@@ -69,7 +127,7 @@ window.BookConverter = {
 
     zip.file(
       "OEBPS/style.css",
-      `body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; line-height: 1.75; direction: ${dir}; margin: 5%; }
+      `body { font-family: "Segoe UI", "Hiragino Sans", "Yu Gothic", Tahoma, Arial, sans-serif; line-height: 1.75; direction: ${dir}; margin: 5%; }
 p { margin: 0 0 0.8em; text-align: justify; }
 .img-page { text-align: center; margin: 0; }
 img { max-width: 100%; height: auto; display: block; margin: 0 auto; }`
@@ -79,37 +137,64 @@ img { max-width: 100%; height: auto; display: block; margin: 0 auto; }`
     const spineItems = [];
     const navPoints = [];
 
-    for (let i = 1; i <= total; i++) {
-      const page = await pdfDoc.getPage(i);
-      const tc = await page.getTextContent();
-      const lines = this.extractParagraphsFromPdfItems(tc.items);
-      const plainLen = lines.join(" ").trim().length;
+    try {
+      for (let i = 1; i <= total; i++) {
+        const page = await pdfDoc.getPage(i);
+        const tc = await page.getTextContent();
+        const lines = this.extractParagraphsFromPdfItems(tc.items);
+        const plainLen = lines.join(" ").trim().length;
 
-      let bodyHtml = "";
-      if (mode === "image" || plainLen < 35) {
-        const vp = page.getViewport({ scale: 1.45 });
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.floor(vp.width);
-        canvas.height = Math.floor(vp.height);
-        const ctx = canvas.getContext("2d", { alpha: false });
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        let bodyHtml = "";
+        if (mode === "ocr" && plainLen < 35 && ocrWorker) {
+          if (onProgress) onProgress(i - 1, total, `جاري استخراج النص (OCR)... صفحة ${i} من ${total}`);
+          const vp = page.getViewport({ scale: 2.0 });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.floor(vp.width);
+          canvas.height = Math.floor(vp.height);
+          const ctx = canvas.getContext("2d", { alpha: false });
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
 
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-        const b64 = dataUrl.split(",")[1];
-        const imgHref = `images/page_${i}.jpg`;
-        zip.file(`OEBPS/${imgHref}`, b64, { base64: true });
-        manifestItems.push(`<item id="img_${i}" href="${imgHref}" media-type="image/jpeg"/>`);
-        bodyHtml = `<div class="img-page"><img src="${imgHref}" alt="Page ${i}"/></div>`;
-      } else {
-        bodyHtml = lines.map((ln) => `<p>${this.escapeXml(ln)}</p>`).join("\n");
-      }
+          const { data: ocrData } = await ocrWorker.recognize(canvas);
+          const paragraphs = this.ocrTextToParagraphs(ocrData?.text || "", langStr);
+          const ocrCharCount = paragraphs.join("").replace(/\s+/g, "").length;
 
-      const pageHref = `page_${i}.xhtml`;
-      zip.file(
-        `OEBPS/${pageHref}`,
-        `<?xml version="1.0" encoding="utf-8"?>
+          if (ocrCharCount >= 10) {
+            bodyHtml = paragraphs.map((p) => `<p>${this.escapeXml(p)}</p>`).join("\n");
+          } else {
+            // Illustration / Cover page with no real text — preserve as image
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+            const b64 = dataUrl.split(",")[1];
+            const imgHref = `images/page_${i}.jpg`;
+            zip.file(`OEBPS/${imgHref}`, b64, { base64: true });
+            manifestItems.push(`<item id="img_${i}" href="${imgHref}" media-type="image/jpeg"/>`);
+            bodyHtml = `<div class="img-page"><img src="${imgHref}" alt="Page ${i}"/></div>`;
+          }
+        } else if (mode === "image" || plainLen < 35) {
+          const vp = page.getViewport({ scale: 1.45 });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.floor(vp.width);
+          canvas.height = Math.floor(vp.height);
+          const ctx = canvas.getContext("2d", { alpha: false });
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+          const b64 = dataUrl.split(",")[1];
+          const imgHref = `images/page_${i}.jpg`;
+          zip.file(`OEBPS/${imgHref}`, b64, { base64: true });
+          manifestItems.push(`<item id="img_${i}" href="${imgHref}" media-type="image/jpeg"/>`);
+          bodyHtml = `<div class="img-page"><img src="${imgHref}" alt="Page ${i}"/></div>`;
+        } else {
+          bodyHtml = lines.map((ln) => `<p>${this.escapeXml(ln)}</p>`).join("\n");
+        }
+
+        const pageHref = `page_${i}.xhtml`;
+        zip.file(
+          `OEBPS/${pageHref}`,
+          `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml" dir="${dir}">
 <head>
@@ -120,19 +205,23 @@ img { max-width: 100%; height: auto; display: block; margin: 0 auto; }`
 ${bodyHtml}
 </body>
 </html>`
-      );
-
-      manifestItems.push(`<item id="p_${i}" href="${pageHref}" media-type="application/xhtml+xml"/>`);
-      spineItems.push(`<itemref idref="p_${i}"/>`);
-      if (i === 1 || i % 10 === 0) {
-        navPoints.push(
-          `<navPoint id="nav_${i}" playOrder="${navPoints.length + 1}"><navLabel><text>Page ${i}</text></navLabel><content src="${pageHref}"/></navPoint>`
         );
-      }
-      if (onProgress) onProgress(i, total);
-    }
 
-    pdfDoc.destroy();
+        manifestItems.push(`<item id="p_${i}" href="${pageHref}" media-type="application/xhtml+xml"/>`);
+        spineItems.push(`<itemref idref="p_${i}"/>`);
+        if (i === 1 || i % 10 === 0) {
+          navPoints.push(
+            `<navPoint id="nav_${i}" playOrder="${navPoints.length + 1}"><navLabel><text>Page ${i}</text></navLabel><content src="${pageHref}"/></navPoint>`
+          );
+        }
+        if (onProgress) onProgress(i, total);
+      }
+    } finally {
+      if (ocrWorker) {
+        try { await ocrWorker.terminate(); } catch {}
+      }
+      pdfDoc.destroy();
+    }
 
     zip.file(
       "OEBPS/content.opf",
@@ -141,7 +230,7 @@ ${bodyHtml}
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
     <dc:title>${this.escapeXml(title)}</dc:title>
     <dc:creator>${this.escapeXml(author)}</dc:creator>
-    <dc:language>${dir === "rtl" ? "ar" : "en"}</dc:language>
+    <dc:language>${docLang}</dc:language>
     <dc:identifier id="BookId">shimi-${Date.now()}</dc:identifier>
   </metadata>
   <manifest>

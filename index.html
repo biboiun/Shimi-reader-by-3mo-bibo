@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Shimi v0.3.1</title>
+  <title>Shimi v0.3.5</title>
   <link rel="icon" type="image/png" href="assets/app_icon.png" />
-  <link rel="stylesheet" href="styles.css?v=0.3.1" />
-  <link rel="stylesheet" href="mobile.css?v=0.3.1" />
+  <link rel="stylesheet" href="styles.css?v=0.3.5" />
+  <link rel="stylesheet" href="mobile.css?v=0.3.5" />
 </head>
 <body class="theme-sepia">
   <!-- Top Toolbar -->
@@ -84,6 +84,7 @@
       <button class="btn btn-icon" id="focusModeBtn" title="وضع التركيز (F)" hidden>👁️</button>
       <button class="btn btn-icon" id="statsBtn" title="إحصائيات القراءة">📊</button>
       <button class="btn btn-icon" id="shortcutsBtn" title="اختصارات لوحة المفاتيح">⌨️</button>
+      <button class="btn btn-icon" id="topAboutBtn" title="عني / عن البرنامج">ℹ️</button>
       <button class="btn btn-icon" id="langToggleBtn" title="تغيير لغة الواجهة / Switch Language">EN</button>
 
       <select class="select-ctrl" id="dirSelect" title="اتجاه القراءة">
@@ -223,6 +224,7 @@
           <button class="btn" id="backupBtn" title="تصدير نسخة احتياطية من التقدم والتصنيفات والملاحظات" data-i18n="backupBtn">💾 نسخ احتياطي</button>
           <label class="btn" for="restoreInput" title="استعادة نسخة احتياطية" data-i18n="restoreBtn">📥 استعادة</label>
           <input type="file" id="restoreInput" accept=".json,application/json" hidden />
+          <button class="btn" id="aboutBtn" title="عني / عن البرنامج" data-i18n="aboutBtn">ℹ️ عني</button>
         </div>
       </div>
 
@@ -507,7 +509,20 @@
           <span>⚙️ وضع التحويل (من PDF إلى EPUB)</span>
           <select class="select-ctrl" id="convPdfModeSelect">
             <option value="auto">تلقائي (نص + صور للصفحات المصورة)</option>
+            <option value="ocr">🔍 استخراج النص بالـ OCR (عربي / إنجليزي / ياباني)</option>
             <option value="image">صفحات كصور (يحافظ على التنسيق 100%)</option>
+          </select>
+        </label>
+        <label class="meta-field" id="convOcrLangRow" hidden>
+          <span>🌐 لغة الـ OCR (التعرّف الضوئي على النص)</span>
+          <select class="select-ctrl" id="convOcrLangSelect">
+            <option value="ara+eng">عربي + إنجليزي (Arabic + English)</option>
+            <option value="ara">عربي فقط (Arabic)</option>
+            <option value="eng">إنجليزي فقط (English)</option>
+            <option value="jpn">ياباني (Japanese)</option>
+            <option value="jpn+eng">ياباني + إنجليزي (Japanese + English)</option>
+            <option value="jpn_vert">ياباني عمودي (Japanese Vertical)</option>
+            <option value="ara+eng+jpn">الكل: عربي + إنجليزي + ياباني</option>
           </select>
         </label>
         <label class="meta-field" id="convComicTargetRow" hidden>
@@ -539,7 +554,7 @@
         <button class="btn" id="introLangBtn" style="align-self:flex-end;font-size:12px;padding:4px 10px">🌐 English</button>
         <img class="intro-avatar" src="assets/amo_bibo.jpg" alt="عمو بيبو" />
         <h2 class="intro-title" data-i18n="introTitle">مقدم لكم من عمو بيبو</h2>
-        <p class="intro-sub" data-i18n="introSub">Shimi v0.3.1 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)</p>
+        <p class="intro-sub" data-i18n="introSub">Shimi v0.3.5 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)</p>
         <div class="intro-links">
           <button class="btn intro-link-btn intro-tiktok" id="introTiktokBtn" data-url="https://www.tiktok.com/@3mo_bibo" data-i18n="introTiktok">🎵 قناة التيك توك (@3mo_bibo)</button>
           <button class="btn intro-link-btn intro-kofi" id="introKofiBtn" data-url="https://ko-fi.com/biboaswany" data-i18n="introKofi">☕ ادعم عمو بيبو (Ko-fi)</button>
@@ -585,11 +600,11 @@
   <script src="vendor/jszip.min.js"></script>
   <script src="vendor/jspdf.umd.min.js"></script>
   <script src="vendor/html2canvas.min.js"></script>
-  <script src="platform.js?v=0.3.1"></script>
-  <script src="i18n.js?v=0.3.1"></script>
-  <script src="storage.js?v=0.3.1"></script>
-  <script src="readers.js?v=0.3.1"></script>
-  <script src="converter.js?v=0.3.1"></script>
-  <script src="app.js?v=0.3.1"></script>
+  <script src="platform.js?v=0.3.5"></script>
+  <script src="i18n.js?v=0.3.5"></script>
+  <script src="storage.js?v=0.3.5"></script>
+  <script src="readers.js?v=0.3.5"></script>
+  <script src="converter.js?v=0.3.5"></script>
+  <script src="app.js?v=0.3.5"></script>
 </body>
 </html>
