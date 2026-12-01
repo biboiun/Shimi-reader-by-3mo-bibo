@@ -150,6 +150,11 @@ class ShimiBridge(
         activity.setImmersiveMode(enabled)
     }
 
+    @JavascriptInterface
+    fun getDeviceType(): String {
+        return activity.getDeviceType()
+    }
+
     fun cleanupTempUploads() {
         for (f in activeUploads.values) {
             try { f.delete() } catch (_: Exception) {}

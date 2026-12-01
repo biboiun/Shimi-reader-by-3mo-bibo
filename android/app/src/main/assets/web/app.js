@@ -2578,7 +2578,30 @@
   /* =========================================================
      NAVIGATION & MODE SWITCHING
      ========================================================= */
+  let currentDeviceType = window.ShimiPlatform?.getDeviceType?.() || "desktop";
+  function isPhoneOnlyMode() {
+    if (currentDeviceType === "phone" || currentDeviceType === "foldable-closed") return true;
+    if (window.ShimiPlatform?.isAndroid?.() && Math.min(window.innerWidth, window.innerHeight) < 600) return true;
+    return false;
+  }
+
+  function applyDeviceReadingConstraints() {
+    const phoneOnly = isPhoneOnlyMode();
+    if (els.modeFlipBtn) els.modeFlipBtn.hidden = phoneOnly;
+    if (phoneOnly && state.mode === "flip") {
+      setMode("scroll", true);
+    }
+  }
+
+  window.onDeviceTypeChange = function (devType) {
+    if (!devType) return;
+    currentDeviceType = String(devType);
+    applyDeviceReadingConstraints();
+    if (state.book) refreshCurrentView();
+  };
+
   function setMode(mode, force = false) {
+    if (mode === "flip" && isPhoneOnlyMode()) mode = "scroll";
     if (mode === "webtoon" && (!state.book || !state.book.isComic)) mode = "scroll";
     if (!force && state.mode === mode) return;
     state.mode = mode;
@@ -4384,6 +4407,7 @@
   if (window.ShimiPlatform?.isAndroid?.() && els.shortcutsBtn) {
     els.shortcutsBtn.hidden = true;
   }
+  applyDeviceReadingConstraints();
   ReaderI18n.apply(ReaderI18n.lang);
   applyTheme(state.theme);
   applyEyeCare();

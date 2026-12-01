@@ -4,7 +4,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ComponentCallbacks2
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -48,6 +51,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bridge: ShimiBridge
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var lastTtsUtteranceId: String? = null
+    private var pendingTtsRequest: Triple<String, String, Float>? = null
+    private var hasFoldingFeature = false
 
     private var pendingFolderCallback: ((JSONObject) -> Unit)? = null
     private var pendingSaveCallback: ((JSONObject) -> Unit)? = null
@@ -140,6 +146,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        applyDeviceOrientationPolicy()
         comicManager = ComicArchiveManager(cacheDir)
         initTts()
 
@@ -306,6 +313,11 @@ class MainActivity : AppCompatActivity() {
                     .windowLayoutInfo(this@MainActivity)
                     .collect { layoutInfo ->
                         val folding = layoutInfo.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
+                        if (folding != null && !hasFoldingFeature) {
+                            hasFoldingFeature = true
+                            applyDeviceOrientationPolicy()
+                        }
+                        notifyDeviceTypeToWeb()
                         val density = resources.displayMetrics.density
                         val payload = JSONObject()
                         if (folding == null) {
@@ -438,34 +450,136 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun initTts() {
-        tts = TextToSpeech(this) { status ->
-            ttsReady = (status == TextToSpeech.SUCCESS)
-            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
-                override fun onDone(utteranceId: String?) {
-                    runOnUiThread {
-                        webView.evaluateJavascript("window.__shimiNativeTtsDone && window.__shimiNativeTtsDone();", null)
-                    }
-                }
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) {}
-            })
+    fun getDeviceType(): String {
+        val sw = resources.configuration.smallestScreenWidthDp
+        return when {
+            hasFoldingFeature -> if (sw >= 600) "foldable-open" else "foldable-closed"
+            sw >= 600 -> "tablet"
+            else -> "phone"
         }
     }
 
-    fun speakText(text: String, lang: String, rate: Float) {
-        if (!ttsReady) return
+    private fun applyDeviceOrientationPolicy() {
+        val devType = getDeviceType()
+        requestedOrientation = when (devType) {
+            "phone" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "tablet" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED // Foldables adapt automatically
+        }
+    }
+
+    private fun notifyDeviceTypeToWeb() {
+        if (!pageLoaded) return
+        val devType = getDeviceType()
         runOnUiThread {
-            val locale = if (lang.startsWith("ar")) Locale("ar") else Locale.US
-            tts?.language = locale
-            tts?.setSpeechRate(rate.coerceIn(0.5f, 2.5f))
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "shimi_tts_${System.currentTimeMillis()}")
+            webView.evaluateJavascript(
+                "window.onDeviceTypeChange && window.onDeviceTypeChange(${JSONObject.quote(devType)});",
+                null
+            )
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyDeviceOrientationPolicy()
+        notifyDeviceTypeToWeb()
+    }
+
+    private fun initTts() {
+        try {
+            tts?.shutdown()
+        } catch (_: Exception) {}
+        ttsReady = false
+        tts = TextToSpeech(this) { status ->
+            ttsReady = (status == TextToSpeech.SUCCESS)
+            if (ttsReady) {
+                try {
+                    tts?.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                } catch (_: Exception) {}
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) {
+                        if (utteranceId != null && utteranceId == lastTtsUtteranceId) {
+                            runOnUiThread {
+                                webView.evaluateJavascript("window.__shimiNativeTtsDone && window.__shimiNativeTtsDone();", null)
+                            }
+                        }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {}
+                })
+                pendingTtsRequest?.let { (pText, pLang, pRate) ->
+                    pendingTtsRequest = null
+                    speakText(pText, pLang, pRate)
+                }
+            }
+        }
+    }
+
+    private fun selectBestTtsLocale(engine: TextToSpeech, lang: String) {
+        val candidates = if (lang.startsWith("ar")) {
+            listOf(Locale("ar", "EG"), Locale("ar", "SA"), Locale("ar"))
+        } else {
+            listOf(Locale.US, Locale.UK, Locale.ENGLISH)
+        }
+        for (loc in candidates) {
+            val res = engine.setLanguage(loc)
+            if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                return
+            }
+        }
+        // Fallback to default device locale so speech still attempts playback
+        engine.setLanguage(Locale.getDefault())
+    }
+
+    private fun splitForTts(text: String, maxChunk: Int = 1400): List<String> {
+        val clean = text.replace(Regex("\\s+"), " ").trim()
+        if (clean.length <= maxChunk) return if (clean.isEmpty()) emptyList() else listOf(clean)
+        val chunks = mutableListOf<String>()
+        var start = 0
+        while (start < clean.length) {
+            var end = minOf(start + maxChunk, clean.length)
+            if (end < clean.length) {
+                val breakPos = clean.lastIndexOfAny(charArrayOf('.', '!', '?', '؟', '،', '\n', ' '), end)
+                if (breakPos > start + 200) end = breakPos + 1
+            }
+            val part = clean.substring(start, end).trim()
+            if (part.isNotEmpty()) chunks.add(part)
+            start = end
+        }
+        return chunks
+    }
+
+    fun speakText(text: String, lang: String, rate: Float) {
+        runOnUiThread {
+            val engine = tts
+            if (!ttsReady || engine == null) {
+                pendingTtsRequest = Triple(text, lang, rate)
+                initTts()
+                return@runOnUiThread
+            }
+            val chunks = splitForTts(text)
+            if (chunks.isEmpty()) return@runOnUiThread
+            selectBestTtsLocale(engine, lang)
+            engine.setSpeechRate(rate.coerceIn(0.5f, 2.5f))
+            val baseId = "shimi_tts_${System.currentTimeMillis()}"
+            lastTtsUtteranceId = "${baseId}_${chunks.size - 1}"
+            chunks.forEachIndexed { idx, chunk ->
+                val mode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                engine.speak(chunk, mode, null, "${baseId}_$idx")
+            }
         }
     }
 
     fun stopSpeaking() {
         runOnUiThread {
+            pendingTtsRequest = null
+            lastTtsUtteranceId = null
             tts?.stop()
         }
     }

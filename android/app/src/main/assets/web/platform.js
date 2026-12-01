@@ -232,5 +232,12 @@
         try { window.ShimiAndroid.setImmersiveMode(Boolean(enabled)); } catch {}
       }
     },
+
+    getDeviceType() {
+      if (isAndroid() && window.ShimiAndroid.getDeviceType) {
+        try { return String(window.ShimiAndroid.getDeviceType() || "phone"); } catch {}
+      }
+      return "desktop";
+    },
   };
 })();
