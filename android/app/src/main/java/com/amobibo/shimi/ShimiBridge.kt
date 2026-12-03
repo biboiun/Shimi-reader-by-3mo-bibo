@@ -126,6 +126,13 @@ class ShimiBridge(
     }
 
     @JavascriptInterface
+    fun installApkUpdate(cbId: String, apkUrl: String, tag: String) {
+        activity.installApkUpdate(apkUrl, tag) { res ->
+            resolveCallback(cbId, true, res)
+        }
+    }
+
+    @JavascriptInterface
     fun ttsSpeak(text: String, lang: String, rate: Double) {
         activity.speakText(text, lang, rate.toFloat())
     }

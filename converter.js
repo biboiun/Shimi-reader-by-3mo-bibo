@@ -275,9 +275,547 @@ window.BookConverter = {
     return out;
   },
 
-  async pdfToEpub(buffer, fileName, onProgress, mode = "auto", ocrLang = "ara", geminiApiKey = "") {
+  normalizeGatewayUrl(rawUrl) {
+    let u = String(rawUrl || "").trim().replace(/\/+$/, "");
+    if (!u) return "https://api.apisfreellm.com/v1/chat/completions";
+    if (/\/chat\/completions$/i.test(u)) return u;
+    if (/\/v\d+$/i.test(u)) return `${u}/chat/completions`;
+    try {
+      const parsed = new URL(u);
+      if (!parsed.pathname || parsed.pathname === "/") return `${u}/v1/chat/completions`;
+    } catch {}
+    return u;
+  },
+
+  async freellmChat(prompt, freellmConfig = {}, externalSignal = null) {
+    if (window.ShimiPlatform?.isAndroid?.()) {
+      throw new Error("FreeLLMAPI متاح لنسخة الويندوز والويب فقط.");
+    }
+    const cleanPrompt = String(prompt || "").trim();
+    if (!cleanPrompt) throw new Error("لا يوجد نص.");
+
+    const gatewayUrl = this.normalizeGatewayUrl(freellmConfig?.url);
+    const apiKey = String(freellmConfig?.apiKey || "").trim() || "free";
+    const reqPayload = {
+      model: "free-ai",
+      messages: [{ role: "user", content: cleanPrompt.slice(0, 12000) }],
+      temperature: 0.2,
+    };
+
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (externalSignal?.aborted) throw new Error("تم إيقاف الترجمة.");
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(new Error("TIMEOUT")), 45000);
+      const onExtAbort = () => ctrl.abort(externalSignal.reason);
+      if (externalSignal) externalSignal.addEventListener("abort", onExtAbort, { once: true });
+
+      try {
+        let data = null;
+        try {
+          const resp = await fetch(gatewayUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify(reqPayload),
+            signal: ctrl.signal,
+          });
+          if (resp.status === 429 || resp.status === 502 || resp.status === 503 || resp.status === 504) {
+            lastErr = new Error(`تأخر استجابة FreeLLMAPI (HTTP ${resp.status})`);
+            await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+            continue;
+          }
+          if (!resp.ok) {
+            let detail = `HTTP ${resp.status}`;
+            try {
+              const ej = await resp.json();
+              if (ej?.error?.message) detail = ej.error.message;
+            } catch {}
+            throw new Error(`خطأ من FreeLLMAPI (${detail})`);
+          }
+          data = await resp.json();
+        } catch (fetchErr) {
+          const isLocalServer = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+          const isCorsOrNetwork = fetchErr instanceof TypeError || /failed to fetch/i.test(String(fetchErr?.message || ""));
+          if (isLocalServer && isCorsOrNetwork && !externalSignal?.aborted) {
+            const fwdResp = await fetch("/api/freellm_forward", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ url: gatewayUrl, apiKey, payload: reqPayload }),
+              signal: ctrl.signal,
+            });
+            const fwdData = await fwdResp.json();
+            if (!fwdData?.ok) {
+              throw new Error(fwdData?.error || "تعذر الاتصال بالبوابة.");
+            }
+            data = fwdData.data;
+          } else {
+            throw fetchErr;
+          }
+        }
+        const out = (
+          data?.choices?.[0]?.message?.content ||
+          data?.response ||
+          data?.text ||
+          data?.reply ||
+          ""
+        ).trim();
+        if (!out) throw new Error("لم يتم استلام رد من FreeLLMAPI.");
+        return out;
+      } catch (err) {
+        if (externalSignal?.aborted) throw new Error("تم إيقاف الترجمة.");
+        const isTimeout = err?.name === "AbortError" || String(err?.message || "").includes("TIMEOUT");
+        if (isTimeout && attempt < 2) {
+          lastErr = new Error("انتهى وقت انتظار FreeLLMAPI (Timeout) — جاري إعادة المحاولة...");
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+        if (isTimeout) {
+          throw new Error("انتهى وقت انتظار FreeLLMAPI (Timeout). جرّب تقليل حجم النص أو استخدام Gemini AI.");
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+        if (externalSignal) externalSignal.removeEventListener("abort", onExtAbort);
+      }
+    }
+    throw lastErr || new Error("تعذر الاتصال بـ FreeLLMAPI.");
+  },
+
+  async geminiTextPrompt(prompt, apiKey, jsonMode = false) {
+    const key = String(apiKey || "").trim();
+    if (!key) {
+      throw new Error("يرجى إدخال مفتاح Gemini API أولاً.");
+    }
+    const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+    const generationConfig = { temperature: 0.2 };
+    if (jsonMode) {
+      generationConfig.responseMimeType = "application/json";
+    }
+    const body = {
+      contents: [{ parts: [{ text: String(prompt || "") }] }],
+      generationConfig,
+      safetySettings: [
+        { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+        { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+        { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+        { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
+      ],
+    };
+    let lastErr = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": key,
+        },
+        body: JSON.stringify(body),
+      });
+      if (resp.status === 429 || resp.status === 503) {
+        await new Promise((r) => setTimeout(r, 2500 * (attempt + 1)));
+        lastErr = new Error(`تجاوز حد الطلبات المؤقت من Gemini (HTTP ${resp.status})`);
+        continue;
+      }
+      if (!resp.ok) {
+        let msg = `HTTP ${resp.status}`;
+        try {
+          const ej = await resp.json();
+          if (ej?.error?.message) msg = ej.error.message;
+        } catch {}
+        throw new Error(`خطأ من Gemini API: ${msg}`);
+      }
+      const data = await resp.json();
+      const finishReason = data?.candidates?.[0]?.finishReason || "";
+      const text = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("\n").trim();
+      if (!text) {
+        throw new Error(finishReason ? `تم رفض الرد من Gemini (${finishReason}).` : "لم يتم استلام ترجمة من Gemini API.");
+      }
+      return text;
+    }
+    throw lastErr || new Error("تعذر الاتصال بـ Gemini API.");
+  },
+
+  hasReadableText(str) {
+    const compact = String(str || "").replace(/\s+/g, "");
+    if (compact.length < 4) return false;
+    try {
+      return /[\p{L}\p{N}]{3,}/u.test(compact);
+    } catch {
+      return /[A-Za-z0-9\u0600-\u06FF\u3040-\u30FF\u4E00-\u9FFF]{3,}/.test(compact);
+    }
+  },
+
+  parseTranslationJson(rawResponse, expectedCount) {
+    let cleaned = String(rawResponse || "").trim();
+    const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenceMatch) cleaned = fenceMatch[1].trim();
+    const startObj = cleaned.indexOf("{");
+    const endObj = cleaned.lastIndexOf("}");
+    if (startObj === -1 || endObj <= startObj) {
+      throw new Error("فشلت الترجمة: النموذج لم يُرجع ملف JSON صالح للترجمة (قد يكون تم رفض المحتوى).");
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(cleaned.slice(startObj, endObj + 1));
+    } catch {
+      throw new Error("فشلت الترجمة: تعذر قراءة رد JSON من النموذج (قد يكون تم رفض المحتوى أو انقطع الرد).");
+    }
+    const arr = Array.isArray(parsed?.translations) ? parsed.translations : null;
+    if (!arr || arr.length === 0) {
+      throw new Error("فشلت الترجمة: رد JSON لا يحتوي على فقرات مترجمة.");
+    }
+    const byId = new Map();
+    for (const item of arr) {
+      if (item && typeof item.id === "number" && typeof item.text === "string" && item.text.trim()) {
+        byId.set(item.id, item.text.trim());
+      }
+    }
+    const out = [];
+    for (let i = 0; i < expectedCount; i++) {
+      const t = byId.get(i);
+      if (!t) {
+        throw new Error(`فشلت الترجمة: الفقرة رقم ${i + 1} مفقودة أو لم تُترجم في رد النموذج.`);
+      }
+      out.push(t);
+    }
+    return out;
+  },
+
+  async translateParagraphsAsJson(paragraphs, targetLang = "ar", provider = "gemini", geminiApiKey = "", freellmConfig = {}, signal = null) {
+    const cleanParas = (paragraphs || []).map((p) => String(p || "").trim()).filter(Boolean);
+    if (!cleanParas.length) {
+      throw new Error("هذه الصفحة عبارة عن صورة — تم تخطيها تلقائياً من الترجمة.");
+    }
+    const langName = targetLang === "en" ? "English" : "Arabic";
+    const inputPayload = {
+      targetLanguage: langName,
+      paragraphs: cleanParas.map((text, id) => ({ id, text })),
+    };
+    const prompt =
+      `You are a literary book and light novel translator. Translate each paragraph in the JSON input into natural, fluent ${langName}.\n` +
+      `Rules:\n` +
+      `1. Return ONLY a valid JSON object matching this exact schema: {"translations":[{"id":0,"text":"..."}]}\n` +
+      `2. Keep the exact same "id" for every paragraph and do not skip or merge paragraphs.\n` +
+      `3. Keep character names, tone, and dialogue style faithful to the original.\n` +
+      `4. Output ONLY raw JSON (no markdown, no explanation, no extra keys).\n\n` +
+      `Input JSON:\n${JSON.stringify(inputPayload)}`;
+
+    const rawResp = provider === "freellm"
+      ? await this.freellmChat(prompt, freellmConfig, signal)
+      : await this.geminiTextPrompt(prompt, geminiApiKey, true);
+
+    return this.parseTranslationJson(rawResp, cleanParas.length);
+  },
+
+  async translateBatchAdaptive(batch, targetLang, provider, geminiApiKey, freellmConfig, signal = null) {
+    if (signal?.aborted) throw new Error("تم إيقاف الترجمة.");
+    try {
+      return await this.translateParagraphsAsJson(batch, targetLang, provider, geminiApiKey, freellmConfig, signal);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      const msg = String(err?.message || "");
+      const canSplit = batch.length > 1 && (msg.includes("Timeout") || msg.includes("JSON") || msg.includes("مفقودة") || msg.includes("تأخر"));
+      if (!canSplit) throw err;
+      const mid = Math.ceil(batch.length / 2);
+      const left = await this.translateBatchAdaptive(batch.slice(0, mid), targetLang, provider, geminiApiKey, freellmConfig, signal);
+      const right = await this.translateBatchAdaptive(batch.slice(mid), targetLang, provider, geminiApiKey, freellmConfig, signal);
+      return [...left, ...right];
+    }
+  },
+
+  async aiTranslatePageText(rawText, targetLang = "ar", provider = "gemini", geminiApiKey = "", freellmConfig = {}) {
+    const clean = String(rawText || "").replace(/\r\n/g, "\n").trim();
+    if (!this.hasReadableText(clean)) {
+      throw new Error("هذه الصفحة عبارة عن صورة — تم تخطيها تلقائياً من الترجمة.");
+    }
+    const paras = clean.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    const translatedParas = await this.translateParagraphsAsJson(paras, targetLang, provider, geminiApiKey, freellmConfig);
+    return { origParas: paras, transParas: translatedParas, text: translatedParas.join("\n\n") };
+  },
+
+  async translateBookToEpub(book, options, onProgress) {
+    const {
+      targetLang = "ar",
+      provider = "gemini",
+      geminiApiKey = "",
+      freellmConfig = {},
+      bilingual = true,
+      startUnit = null,
+      endUnit = null,
+      translateFn = null,
+      signal = null,
+    } = options || {};
+
+    if (!book) throw new Error("لا يوجد كتاب مفتوح للترجمة.");
+    if (provider === "gemini" && !String(geminiApiKey || "").trim()) {
+      throw new Error("يرجى إدخال مفتاح Gemini API أولاً.");
+    }
+
+    const dir = targetLang === "ar" ? "rtl" : "ltr";
+    const docLang = targetLang === "ar" ? "ar" : "en";
+    const baseTitle = String(book.title || "Book").trim();
+    const outTitle = `${baseTitle} (${targetLang === "ar" ? "مترجم" : "Translated"})`;
+    const safeFileBase = baseTitle.replace(/[\\/:*?"<>|]+/g, "_").slice(0, 60) || "Book";
+    const outName = `${safeFileBase}_${targetLang}.epub`;
+
+    const zip = new JSZip();
+    zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
+    zip.file(
+      "META-INF/container.xml",
+      `<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>`
+    );
+    zip.file(
+      "OEBPS/style.css",
+      `html, body { font-family: "Segoe UI", "Hiragino Sans", "Yu Gothic", Tahoma, Arial, sans-serif; line-height: 1.85; direction: ${dir}; margin: 5%; }
+p { margin: 0 0 0.85em; text-align: justify; direction: ${dir}; unicode-bidi: plaintext; }
+p.orig { font-size: 0.88em; opacity: 0.72; margin-bottom: 0.25em; unicode-bidi: plaintext; }
+p.trans { margin-bottom: 1.05em; }
+.img-page { text-align: center; margin: 1em 0; }
+img { max-width: 100%; height: auto; display: block; margin: 0 auto; }`
+    );
+
+    const manifestItems = [
+      `<item id="css" href="style.css" media-type="text/css"/>`,
+      `<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>`,
+    ];
+    const spineItems = [];
+    const navPoints = [];
+    let imgCounter = 0;
+
+    const embedDataUrlOrBlob = async (srcOrBlob, extHint = "jpg") => {
+      try {
+        let blob = null;
+        if (srcOrBlob instanceof Blob) {
+          blob = srcOrBlob;
+        } else if (typeof srcOrBlob === "string" && (srcOrBlob.startsWith("data:") || srcOrBlob.startsWith("blob:"))) {
+          const r = await fetch(srcOrBlob);
+          blob = await r.blob();
+        }
+        if (!blob) return "";
+        const ab = await blob.arrayBuffer();
+        imgCounter++;
+        const mime = blob.type || "image/jpeg";
+        const ext = mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : mime.includes("gif") ? "gif" : extHint;
+        const imgHref = `images/img_${imgCounter}.${ext}`;
+        zip.file(`OEBPS/${imgHref}`, ab);
+        manifestItems.push(`<item id="img_${imgCounter}" href="${imgHref}" media-type="${mime}"/>`);
+        return imgHref;
+      } catch {
+        return "";
+      }
+    };
+
+    const translateChunked = async (text) => {
+      const clean = String(text || "").replace(/\r\n/g, "\n").trim();
+      if (!this.hasReadableText(clean)) return "";
+      if (provider === "free" && typeof translateFn === "function") {
+        const chunks = clean.match(/[\s\S]{1,1800}/g) || [clean];
+        const parts = [];
+        for (const ch of chunks) {
+          if (signal?.aborted) throw new Error("تم إيقاف الترجمة.");
+          const tr = await translateFn(ch, targetLang);
+          parts.push(tr?.ok && tr.translated ? tr.translated : ch);
+        }
+        return parts.join("\n\n");
+      }
+      // FreeLLMAPI is much slower on large prompts — use compact batches (1200 chars / 5 paragraphs)
+      const maxChars = provider === "freellm" ? 1200 : 4000;
+      const maxParas = provider === "freellm" ? 5 : 18;
+      const paras = clean.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+      const batches = [];
+      let curBatch = [];
+      let curLen = 0;
+      for (const p of paras) {
+        if ((curLen + p.length > maxChars || curBatch.length >= maxParas) && curBatch.length) {
+          batches.push(curBatch);
+          curBatch = [];
+          curLen = 0;
+        }
+        curBatch.push(p);
+        curLen += p.length;
+      }
+      if (curBatch.length) batches.push(curBatch);
+
+      const translatedParts = [];
+      for (const batch of batches) {
+        if (signal?.aborted) throw new Error("تم إيقاف الترجمة.");
+        const trArr = await this.translateBatchAdaptive(batch, targetLang, provider, geminiApiKey, freellmConfig, signal);
+        translatedParts.push(...trArr);
+      }
+      return translatedParts.join("\n\n");
+    };
+
+    const isEpub = book.type === "epub" && Array.isArray(book.chapters) && book.chapters.length > 0;
+    const totalUnits = isEpub ? book.chapters.length : Math.max(1, book.totalPages || 1);
+    const rawStart = parseInt(startUnit, 10);
+    const rawEnd = parseInt(endUnit, 10);
+    const fromIdx = Number.isFinite(rawStart) && rawStart >= 1 ? Math.min(rawStart - 1, totalUnits - 1) : 0;
+    const toIdx = Number.isFinite(rawEnd) && rawEnd >= fromIdx + 1 ? Math.min(rawEnd - 1, totalUnits - 1) : totalUnits - 1;
+    const rangeCount = Math.max(1, toIdx - fromIdx + 1);
+
+    for (let idx = fromIdx; idx <= toIdx; idx++) {
+      const doneBefore = idx - fromIdx;
+      if (signal?.aborted) throw new Error("تم إيقاف الترجمة.");
+      if (onProgress) onProgress(doneBefore, rangeCount, isEpub ? `جاري ترجمة الفصل ${idx + 1} من ${toIdx + 1}...` : `جاري ترجمة الصفحة ${idx + 1} من ${toIdx + 1}...`);
+
+      let bodyHtml = "";
+      let sectionLabel = `${isEpub ? "Chapter" : "Page"} ${idx + 1}`;
+
+      if (isEpub) {
+        const ch = book.chapters[idx];
+        const tmp = document.createElement("div");
+        tmp.innerHTML = ch.html || "";
+
+        // Preserve any images in this chapter untouched (skip images from translation)
+        const imgTags = [];
+        for (const imgEl of Array.from(tmp.querySelectorAll("img"))) {
+          const src = imgEl.getAttribute("src") || "";
+          const href = await embedDataUrlOrBlob(src);
+          if (href) {
+            imgTags.push(`<div class="img-page"><img src="${href}" alt="Image"/></div>`);
+          }
+        }
+
+        // Extract clean paragraphs from non-image nodes
+        const clone = tmp.cloneNode(true);
+        clone.querySelectorAll("img, svg, script, style").forEach((n) => n.remove());
+        const rawParagraphs = Array.from(clone.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, blockquote"))
+          .map((el) => (el.textContent || "").replace(/\s+/g, " ").trim())
+          .filter((t) => t.length > 0);
+        const chapterText = rawParagraphs.length
+          ? rawParagraphs.join("\n\n")
+          : (clone.textContent || "").replace(/\s+/g, " ").trim();
+
+        if (!this.hasReadableText(chapterText)) {
+          // Image-only chapter (cover / illustration) — skip translation completely
+          bodyHtml = imgTags.join("\n") || `<p></p>`;
+        } else {
+          const translated = await translateChunked(chapterText);
+          const origParas = chapterText.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
+          const transParas = translated.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
+          const textHtmlParts = [];
+          if (bilingual) {
+            const count = Math.max(origParas.length, transParas.length);
+            for (let k = 0; k < count; k++) {
+              if (origParas[k]) textHtmlParts.push(`<p class="orig" dir="auto">${this.escapeXml(origParas[k])}</p>`);
+              if (transParas[k]) textHtmlParts.push(`<p class="trans" dir="${dir}">${this.escapeXml(transParas[k])}</p>`);
+            }
+          } else {
+            for (const tp of transParas) {
+              textHtmlParts.push(`<p class="trans" dir="${dir}">${this.escapeXml(tp)}</p>`);
+            }
+          }
+          bodyHtml = [...imgTags, ...textHtmlParts].join("\n");
+        }
+      } else {
+        // PDF book page-by-page
+        const rawText = (await book.getPageText(idx)) || "";
+        if (!this.hasReadableText(rawText)) {
+          // Image-only PDF page — skip translation and preserve page image untouched
+          let imgHtml = "";
+          if (typeof book.exportPageBlob === "function") {
+            const exported = await book.exportPageBlob(idx);
+            if (exported?.blob) {
+              const href = await embedDataUrlOrBlob(exported.blob, exported.ext || "png");
+              if (href) imgHtml = `<div class="img-page"><img src="${href}" alt="Page ${idx + 1}"/></div>`;
+            }
+          }
+          bodyHtml = imgHtml || `<p></p>`;
+        } else {
+          const translated = await translateChunked(rawText);
+          const origParas = rawText.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
+          const transParas = translated.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
+          const textHtmlParts = [];
+          if (bilingual) {
+            const count = Math.max(origParas.length, transParas.length);
+            for (let k = 0; k < count; k++) {
+              if (origParas[k]) textHtmlParts.push(`<p class="orig" dir="auto">${this.escapeXml(origParas[k])}</p>`);
+              if (transParas[k]) textHtmlParts.push(`<p class="trans" dir="${dir}">${this.escapeXml(transParas[k])}</p>`);
+            }
+          } else {
+            for (const tp of transParas) {
+              textHtmlParts.push(`<p class="trans" dir="${dir}">${this.escapeXml(tp)}</p>`);
+            }
+          }
+          bodyHtml = textHtmlParts.join("\n");
+        }
+      }
+
+      const pageHref = `section_${idx + 1}.xhtml`;
+      zip.file(
+        `OEBPS/${pageHref}`,
+        `<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" dir="${dir}">
+<head>
+  <title>${this.escapeXml(outTitle)} - ${idx + 1}</title>
+  <link rel="stylesheet" type="text/css" href="style.css"/>
+</head>
+<body dir="${dir}">
+${bodyHtml}
+</body>
+</html>`
+      );
+      manifestItems.push(`<item id="s_${idx + 1}" href="${pageHref}" media-type="application/xhtml+xml"/>`);
+      spineItems.push(`<itemref idref="s_${idx + 1}"/>`);
+      if (idx === fromIdx || (idx + 1) % 5 === 0) {
+        navPoints.push(
+          `<navPoint id="nav_${idx + 1}" playOrder="${navPoints.length + 1}"><navLabel><text>${this.escapeXml(sectionLabel)}</text></navLabel><content src="${pageHref}"/></navPoint>`
+        );
+      }
+      if (onProgress) onProgress(doneBefore + 1, rangeCount);
+    }
+
+    zip.file(
+      "OEBPS/content.opf",
+      `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/opf" unique-identifier="BookId" version="2.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>${this.escapeXml(outTitle)}</dc:title>
+    <dc:creator>${this.escapeXml(book.author || "Unknown")}</dc:creator>
+    <dc:language>${docLang}</dc:language>
+    <dc:identifier id="BookId">urn:uuid:${Date.now()}</dc:identifier>
+  </metadata>
+  <manifest>
+    ${manifestItems.join("\n    ")}
+  </manifest>
+  <spine toc="ncx">
+    ${spineItems.join("\n    ")}
+  </spine>
+</package>`
+    );
+
+    zip.file(
+      "OEBPS/toc.ncx",
+      `<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <head><meta name="dtb:uid" content="urn:uuid:${Date.now()}"/></head>
+  <docTitle><text>${this.escapeXml(outTitle)}</text></docTitle>
+  <navMap>${navPoints.join("\n")}</navMap>
+</ncx>`
+    );
+
+    const outBuffer = await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
+    const blob = new Blob([outBuffer], { type: "application/epub+zip" });
+    return { blob, outName, buffer: outBuffer };
+  },
+
+  async pdfToEpub(buffer, fileName, onProgress, mode = "auto", ocrLang = "ara", geminiApiKey = "", pageRange = null) {
     const pdfDoc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
     const total = pdfDoc.numPages;
+    const rawStart = parseInt(pageRange?.start, 10);
+    const rawEnd = parseInt(pageRange?.end, 10);
+    const startPage = Number.isFinite(rawStart) && rawStart >= 1 ? Math.min(rawStart, total) : 1;
+    const endPage = Number.isFinite(rawEnd) && rawEnd >= startPage ? Math.min(rawEnd, total) : total;
+    const rangeTotal = Math.max(1, endPage - startPage + 1);
     const baseName = fileName.replace(/\.pdf$/i, "");
 
     let title = baseName;
@@ -363,7 +901,8 @@ img { max-width: 100%; height: auto; display: block; margin: 0 auto; }`
     };
 
     try {
-      for (let i = 1; i <= total; i++) {
+      for (let i = startPage; i <= endPage; i++) {
+        const doneBefore = i - startPage;
         const page = await pdfDoc.getPage(i);
         const tc = await page.getTextContent();
         const lines = this.extractParagraphsFromPdfItems(tc.items);
@@ -371,7 +910,7 @@ img { max-width: 100%; height: auto; display: block; margin: 0 auto; }`
 
         let bodyHtml = "";
         if (mode === "gemini_ocr" && plainLen < 35) {
-          if (onProgress) onProgress(i - 1, total, `✨ جاري استخراج النص بـ Gemini AI... صفحة ${i} من ${total}`);
+          if (onProgress) onProgress(doneBefore, rangeTotal, `✨ جاري استخراج النص بـ Gemini AI... صفحة ${i} من ${endPage}`);
           const baseVp = page.getViewport({ scale: 1.0 });
           const scale = Math.min(2.0, 1600 / Math.max(1, baseVp.width));
           const vp = page.getViewport({ scale });
@@ -395,7 +934,7 @@ img { max-width: 100%; height: auto; display: block; margin: 0 auto; }`
               : embedCanvasAsImage(canvas, i);
           }
         } else if (mode === "ocr" && plainLen < 35 && ocrWorker) {
-          if (onProgress) onProgress(i - 1, total, `جاري استخراج النص عالي الدقة (OCR)... صفحة ${i} من ${total}`);
+          if (onProgress) onProgress(doneBefore, rangeTotal, `جاري استخراج النص عالي الدقة (OCR)... صفحة ${i} من ${endPage}`);
           const baseVp = page.getViewport({ scale: 1.0 });
           const scale = Math.min(2.8, 2100 / Math.max(1, baseVp.width));
           const vp = page.getViewport({ scale });
@@ -448,12 +987,12 @@ ${bodyHtml}
 
         manifestItems.push(`<item id="p_${i}" href="${pageHref}" media-type="application/xhtml+xml"/>`);
         spineItems.push(`<itemref idref="p_${i}"/>`);
-        if (i === 1 || i % 10 === 0) {
+        if (i === startPage || i % 10 === 0) {
           navPoints.push(
             `<navPoint id="nav_${i}" playOrder="${navPoints.length + 1}"><navLabel><text>Page ${i}</text></navLabel><content src="${pageHref}"/></navPoint>`
           );
         }
-        if (onProgress) onProgress(i, total);
+        if (onProgress) onProgress(doneBefore + 1, rangeTotal);
       }
     } finally {
       if (ocrWorker) {

@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Shimi v0.3.5</title>
+  <title>Shimi v0.3.6</title>
   <link rel="icon" type="image/png" href="assets/app_icon.png" />
-  <link rel="stylesheet" href="styles.css?v=0.3.5" />
-  <link rel="stylesheet" href="mobile.css?v=0.3.5" />
+  <link rel="stylesheet" href="styles.css?v=0.3.6" />
+  <link rel="stylesheet" href="mobile.css?v=0.3.6" />
 </head>
 <body class="theme-sepia">
   <!-- Top Toolbar -->
@@ -78,8 +78,12 @@
       <button class="btn btn-icon" id="typoBtn" title="إعدادات الخط والهوامش" hidden>أع</button>
       <button class="btn btn-icon" id="pdfCropBtn" title="قص الهوامش البيضاء في PDF / الكوميكس" hidden>✂️</button>
       <button class="btn btn-icon" id="exportPageBtn" title="حفظ الصفحة الحالية كصورة" hidden>📷</button>
+      <button class="btn btn-icon" id="deletePageBtn" title="حذف الصفحة الحالية من الكتاب" hidden>🗑️</button>
+      <button class="btn btn-icon" id="restoreDeletedPagesBtn" title="استرجاع الصفحات المحذوفة" hidden>↩️📄</button>
       <button class="btn btn-icon" id="blankPagesBtn" title="إخفاء / استرجاع الصفحات الفارغة" hidden>🧹</button>
       <button class="btn btn-icon" id="ttsBtn" title="القراءة الصوتية (TTS)" hidden>🗣️</button>
+      <button class="btn btn-icon" id="aiTranslatePageBtn" title="ترجمة الصفحة بالذكاء الاصطناعي" hidden>🌐✨</button>
+      <button class="btn btn-icon" id="readerConvertBtn" title="تحويل / OCR للكتاب الحالي" hidden>🔄</button>
       <button class="btn btn-icon" id="eyeCareBtn" title="السطوع وفلتر راحة العين">☀️</button>
       <button class="btn btn-icon" id="focusModeBtn" title="وضع التركيز (F)" hidden>👁️</button>
       <button class="btn btn-icon" id="statsBtn" title="إحصائيات القراءة">📊</button>
@@ -411,9 +415,10 @@
         </div>
         <div class="series-synopsis-box" id="bdSynopsis">لا توجد نبذة مضافة بعد.</div>
       </div>
-      <div class="modal-footer" style="justify-content:space-between">
-        <div class="btn-pair">
+      <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <div class="btn-pair" style="flex-wrap:wrap">
           <button class="btn" id="editBdMetaBtn">✏️ تعديل البيانات والتصنيفات</button>
+          <button class="btn" id="convertBdBookBtn">🔄 تحويل / OCR</button>
           <button class="btn" id="deleteBdBookBtn" style="color:#dc2626">🗑 حذف الكتاب</button>
         </div>
         <button class="btn btn-primary btn-lg" id="startReadingBtn">📖 ابدأ القراءة</button>
@@ -533,6 +538,19 @@
           </span>
           <input type="password" class="select-ctrl" id="convGeminiKeyInput" placeholder="AIzaSy..." autocomplete="off" />
         </div>
+        <div class="meta-field" id="convOcrRangeRow" hidden>
+          <span>📑 نطاق الصفحات (اختياري — اتركه فارغاً لتحويل الكتاب كله)</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;">
+              <span>من صفحة</span>
+              <input type="number" class="select-ctrl" id="convStartPageInput" min="1" placeholder="1" style="width:88px;text-align:center;" />
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;">
+              <span>إلى صفحة</span>
+              <input type="number" class="select-ctrl" id="convEndPageInput" min="1" placeholder="النهاية" style="width:88px;text-align:center;" />
+            </label>
+          </div>
+        </div>
         <label class="meta-field" id="convComicTargetRow" hidden>
           <span>⚙️ صيغة التحويل المطلوبة للكوميكس</span>
           <select class="select-ctrl" id="convComicTargetSelect">
@@ -562,12 +580,93 @@
         <button class="btn" id="introLangBtn" style="align-self:flex-end;font-size:12px;padding:4px 10px">🌐 English</button>
         <img class="intro-avatar" src="assets/amo_bibo.jpg" alt="عمو بيبو" />
         <h2 class="intro-title" data-i18n="introTitle">مقدم لكم من عمو بيبو</h2>
-        <p class="intro-sub" data-i18n="introSub">Shimi v0.3.5 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)</p>
+        <p class="intro-sub" data-i18n="introSub">Shimi v0.3.6 — قارئ الكتب واللايت نوفل والمانجا (EPUB / PDF / CBR / CBZ)</p>
         <div class="intro-links">
           <button class="btn intro-link-btn intro-tiktok" id="introTiktokBtn" data-url="https://www.tiktok.com/@3mo_bibo" data-i18n="introTiktok">🎵 قناة التيك توك (@3mo_bibo)</button>
           <button class="btn intro-link-btn intro-kofi" id="introKofiBtn" data-url="https://ko-fi.com/biboaswany" data-i18n="introKofi">☕ ادعم عمو بيبو (Ko-fi)</button>
         </div>
+        <button class="btn" id="checkUpdateBtn" style="font-size:12.5px;padding:6px 14px;">🔄 التحقق من التحديثات</button>
+        <div class="fetch-status" id="updateStatusText" style="text-align:center;min-height:18px;"></div>
         <button class="btn btn-primary btn-lg intro-enter-btn" id="closeIntroBtn" data-i18n="introEnter">📖 دخول للمكتبة</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Full-Page Translation Modal -->
+  <div class="modal-backdrop" id="aiTranslateModal" hidden>
+    <div class="modal-card" style="max-width:680px">
+      <div class="modal-header">
+        <h3>🌐✨ ترجمة الصفحة بالذكاء الاصطناعي</h3>
+        <button class="btn btn-icon" id="closeAiTrBtn">✕</button>
+      </div>
+      <div class="modal-body" style="gap:10px">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+          <label class="meta-field">
+            <span>🤖 محرك الترجمة</span>
+            <select class="select-ctrl" id="aiTrProviderSelect">
+              <option value="gemini">✨ Gemini AI (أعلى دقة)</option>
+              <option value="freellm" id="aiTrFreellmOpt">🆓 FreeLLMAPI (مجاني — ويندوز وويب)</option>
+              <option value="free">⚡ ترجمة سريعة مجانية (بدون مفتاح)</option>
+            </select>
+          </label>
+          <label class="meta-field">
+            <span>🌍 الترجمة إلى</span>
+            <select class="select-ctrl" id="aiTrLangSelect">
+              <option value="ar">العربية (Arabic)</option>
+              <option value="en">الإنجليزية (English)</option>
+            </select>
+          </label>
+        </div>
+        <div class="meta-field" id="aiTrGeminiKeyRow">
+          <span style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span>🔑 مفتاح Gemini API (محفوظ تلقائياً)</span>
+            <button type="button" class="btn" id="aiTrGetKeyBtn" style="font-size:11.5px;padding:2px 8px;">احصل على مفتاح مجاني ↗</button>
+          </span>
+          <input type="password" class="select-ctrl" id="aiTrGeminiKeyInput" placeholder="AIzaSy..." autocomplete="off" />
+        </div>
+        <div class="meta-field" id="aiTrFreellmRow" hidden>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;">
+            <label class="meta-field">
+              <span>🌐 بوابة FreeLLMAPI (Gateway URL)</span>
+              <input type="text" class="select-ctrl" id="aiTrFreellmUrlInput" placeholder="https://api.apisfreellm.com/v1/chat/completions" autocomplete="off" />
+            </label>
+            <label class="meta-field">
+              <span>🔑 مفتاح FreeLLMAPI (اختياري)</span>
+              <input type="password" class="select-ctrl" id="aiTrFreellmKeyInput" placeholder="free" autocomplete="off" />
+            </label>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:6px;flex-wrap:wrap;">
+            <button type="button" class="btn" id="aiTrTestFreellmBtn" style="font-size:12px;padding:4px 10px;">🔌 اختبار الاتصال</button>
+            <span class="fetch-status" id="aiTrTestStatus" style="margin:0"></span>
+          </div>
+        </div>
+        <div class="meta-field" id="aiTrRangeRow">
+          <span>📑 نطاق ترجمة الكتاب كاملاً (اختياري — من صفحة/فصل إلى صفحة/فصل)</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;">
+              <span>من</span>
+              <input type="number" class="select-ctrl" id="aiTrStartInput" min="1" placeholder="1" style="width:88px;text-align:center;" />
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;">
+              <span>إلى</span>
+              <input type="number" class="select-ctrl" id="aiTrEndInput" min="1" placeholder="النهاية" style="width:88px;text-align:center;" />
+            </label>
+          </div>
+        </div>
+        <label class="tts-check">
+          <input type="checkbox" id="aiTrBilingualCheck" checked />
+          <span>عرض النص الأصلي والترجمة تحت بعض (ثنائي اللغة)</span>
+        </label>
+        <div class="fetch-status" style="opacity:0.8">🖼️ يتم تخطي الصور والصفحات المصوّرة تلقائياً بدون ترجمة.</div>
+        <div class="daily-goal-bar" id="aiTrProgressBar" hidden><div id="aiTrProgressFill"></div></div>
+        <div class="fetch-status" id="aiTrStatus"></div>
+        <div class="ai-tr-output" id="aiTrOutput"></div>
+      </div>
+      <div class="modal-footer" style="flex-wrap:wrap;gap:8px;">
+        <button class="btn" id="aiTrCopyBtn" disabled>📋 نسخ الترجمة</button>
+        <button class="btn" id="aiTrStopBtn" hidden style="color:#dc2626">⏹ إيقاف</button>
+        <button class="btn" id="aiTrBookBtn">📚 ترجمة الكتاب كاملاً (EPUB)</button>
+        <button class="btn btn-primary" id="aiTrRunBtn">🌐✨ ترجمة الصفحة الحالية</button>
       </div>
     </div>
   </div>
@@ -608,11 +707,11 @@
   <script src="vendor/jszip.min.js"></script>
   <script src="vendor/jspdf.umd.min.js"></script>
   <script src="vendor/html2canvas.min.js"></script>
-  <script src="platform.js?v=0.3.5"></script>
-  <script src="i18n.js?v=0.3.5"></script>
-  <script src="storage.js?v=0.3.5"></script>
-  <script src="readers.js?v=0.3.5"></script>
-  <script src="converter.js?v=0.3.5"></script>
-  <script src="app.js?v=0.3.5"></script>
+  <script src="platform.js?v=0.3.6"></script>
+  <script src="i18n.js?v=0.3.6"></script>
+  <script src="storage.js?v=0.3.6"></script>
+  <script src="readers.js?v=0.3.6"></script>
+  <script src="converter.js?v=0.3.6"></script>
+  <script src="app.js?v=0.3.6"></script>
 </body>
 </html>

@@ -32,6 +32,8 @@
     magnifierLens: $("magnifierLens"),
     pdfCropBtn: $("pdfCropBtn"),
     exportPageBtn: $("exportPageBtn"),
+    deletePageBtn: $("deletePageBtn"),
+    restoreDeletedPagesBtn: $("restoreDeletedPagesBtn"),
     blankPagesBtn: $("blankPagesBtn"),
     blankPagesToast: $("blankPagesToast"),
     blankPagesMsg: $("blankPagesMsg"),
@@ -143,8 +145,37 @@
     introTiktokBtn: $("introTiktokBtn"),
     introKofiBtn: $("introKofiBtn"),
     closeIntroBtn: $("closeIntroBtn"),
+    checkUpdateBtn: $("checkUpdateBtn"),
+    updateStatusText: $("updateStatusText"),
     aboutBtn: $("aboutBtn"),
     topAboutBtn: $("topAboutBtn"),
+    aiTranslatePageBtn: $("aiTranslatePageBtn"),
+    aiTranslateModal: $("aiTranslateModal"),
+    closeAiTrBtn: $("closeAiTrBtn"),
+    aiTrProviderSelect: $("aiTrProviderSelect"),
+    aiTrFreellmOpt: $("aiTrFreellmOpt"),
+    aiTrLangSelect: $("aiTrLangSelect"),
+    aiTrGeminiKeyRow: $("aiTrGeminiKeyRow"),
+    aiTrGeminiKeyInput: $("aiTrGeminiKeyInput"),
+    aiTrGetKeyBtn: $("aiTrGetKeyBtn"),
+    aiTrFreellmRow: $("aiTrFreellmRow"),
+    aiTrFreellmUrlInput: $("aiTrFreellmUrlInput"),
+    aiTrFreellmKeyInput: $("aiTrFreellmKeyInput"),
+    aiTrTestFreellmBtn: $("aiTrTestFreellmBtn"),
+    aiTrTestStatus: $("aiTrTestStatus"),
+    aiTrStartInput: $("aiTrStartInput"),
+    aiTrEndInput: $("aiTrEndInput"),
+    aiTrBilingualCheck: $("aiTrBilingualCheck"),
+    aiTrStatus: $("aiTrStatus"),
+    aiTrProgressBar: $("aiTrProgressBar"),
+    aiTrProgressFill: $("aiTrProgressFill"),
+    aiTrOutput: $("aiTrOutput"),
+    aiTrCopyBtn: $("aiTrCopyBtn"),
+    aiTrStopBtn: $("aiTrStopBtn"),
+    aiTrBookBtn: $("aiTrBookBtn"),
+    aiTrRunBtn: $("aiTrRunBtn"),
+    readerConvertBtn: $("readerConvertBtn"),
+    convertBdBookBtn: $("convertBdBookBtn"),
     openConverterBtn: $("openConverterBtn"),
     converterModal: $("converterModal"),
     closeConvBtn: $("closeConvBtn"),
@@ -158,6 +189,9 @@
     convGeminiKeyRow: $("convGeminiKeyRow"),
     convGeminiKeyInput: $("convGeminiKeyInput"),
     getGeminiKeyBtn: $("getGeminiKeyBtn"),
+    convOcrRangeRow: $("convOcrRangeRow"),
+    convStartPageInput: $("convStartPageInput"),
+    convEndPageInput: $("convEndPageInput"),
     convComicTargetRow: $("convComicTargetRow"),
     convComicTargetSelect: $("convComicTargetSelect"),
     convAddToLib: $("convAddToLib"),
@@ -951,6 +985,18 @@
       actions.appendChild(downBtn);
     }
 
+    const convertRowBtn = document.createElement("button");
+    convertRowBtn.className = "btn btn-icon";
+    convertRowBtn.title = L("تحويل / OCR", "Convert / OCR");
+    convertRowBtn.textContent = "🔄";
+    convertRowBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const hasGemKey = Boolean((localStorage.getItem("shimi_gemini_api_key") || "").trim());
+      const defMode = b.type === "pdf" ? (hasGemKey ? "gemini_ocr" : "ocr") : "";
+      openConverterModal(b.id, defMode);
+    });
+    actions.appendChild(convertRowBtn);
+
     const renameBtn = document.createElement("button");
     renameBtn.className = "btn btn-icon";
     renameBtn.title = L("تغيير اسم الفصل", "Rename chapter");
@@ -1628,9 +1674,13 @@
     els.magnifierBtn.classList.remove("active-toggle");
     els.pdfCropBtn.hidden = true;
     els.exportPageBtn.hidden = true;
+    if (els.deletePageBtn) els.deletePageBtn.hidden = true;
+    if (els.restoreDeletedPagesBtn) els.restoreDeletedPagesBtn.hidden = true;
     els.blankPagesBtn.hidden = true;
     els.blankPagesToast.hidden = true;
     els.ttsBtn.hidden = true;
+    if (els.aiTranslatePageBtn) els.aiTranslatePageBtn.hidden = true;
+    if (els.readerConvertBtn) els.readerConvertBtn.hidden = true;
     els.ttsPanel.hidden = true;
     els.nextVolumeBanner.hidden = true;
     els.translateToast.hidden = true;
@@ -1802,6 +1852,8 @@
     els.coverOffsetBtn.hidden = !book.isComic;
     els.coverOffsetBtn.classList.toggle("active-toggle", state.coverOffset);
     els.ttsBtn.hidden = Boolean(book.isComic);
+    if (els.aiTranslatePageBtn) els.aiTranslatePageBtn.hidden = Boolean(book.isComic);
+    if (els.readerConvertBtn) els.readerConvertBtn.hidden = !id;
     els.focusModeBtn.hidden = false;
     els.nextVolumeBanner.hidden = true;
     els.searchBtn.disabled = Boolean(book.isComic);
@@ -1848,6 +1900,24 @@
     buildToc();
     renderNotesList();
     setMode(preferredMode, true);
+
+    if (book.setUserHiddenPages && id) {
+      const savedDeleted = JSON.parse(localStorage.getItem(`reader_deletedPages_${id}`) || "[]");
+      if (savedDeleted.length > 0) {
+        book.setUserHiddenPages(new Set(savedDeleted));
+        if (state.currentPage >= book.totalPages) {
+          state.currentPage = Math.max(0, book.totalPages - 1);
+        }
+        buildToc();
+        refreshCurrentView();
+        updatePageIndicators();
+      }
+      if (els.deletePageBtn) els.deletePageBtn.hidden = book.totalPages <= 1;
+      if (els.restoreDeletedPagesBtn) els.restoreDeletedPagesBtn.hidden = savedDeleted.length === 0;
+    } else {
+      if (els.deletePageBtn) els.deletePageBtn.hidden = true;
+      if (els.restoreDeletedPagesBtn) els.restoreDeletedPagesBtn.hidden = true;
+    }
 
     if (book.type === "epub") {
       if ((book.blankCount || 0) > 0) {
@@ -3276,6 +3346,391 @@
     });
   }
 
+  // Check for Updates (GitHub Releases)
+  const SHIMI_APP_VERSION = "0.3.6";
+  function compareSemver(a, b) {
+    const pa = String(a || "").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || "").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  }
+  if (els.checkUpdateBtn) {
+    els.checkUpdateBtn.addEventListener("click", async () => {
+      els.checkUpdateBtn.disabled = true;
+      if (els.updateStatusText) {
+        els.updateStatusText.textContent = L("جاري التحقق من التحديثات...", "Checking for updates...");
+      }
+      try {
+        const resp = await fetch("https://api.github.com/repos/biboiun/Shimi-reader-by-3mo-bibo/releases/latest", {
+          headers: { Accept: "application/vnd.github+json" },
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const rel = await resp.json();
+        const latestTag = (rel.tag_name || rel.name || "").trim();
+        if (latestTag && compareSemver(latestTag, SHIMI_APP_VERSION) > 0) {
+          const isAndroid = Boolean(window.ShimiPlatform?.isAndroid?.());
+          const isLocalDesktop = isAndroid || location.hostname === "127.0.0.1" || location.hostname === "localhost";
+          const assets = Array.isArray(rel.assets) ? rel.assets : [];
+          const targetAsset = isAndroid
+            ? assets.find((a) => /\.apk$/i.test(a.name || ""))
+            : (assets.find((a) => /win(dows)?.*\.zip$/i.test(a.name || "")) || assets.find((a) => /\.zip$/i.test(a.name || "")));
+
+          els.updateStatusText.innerHTML = "";
+          const span = document.createElement("span");
+          span.textContent = L(`يوجد إصدار جديد متاح: ${latestTag} `, `New update available: ${latestTag} `);
+          els.updateStatusText.appendChild(span);
+
+          if (targetAsset?.browser_download_url && isLocalDesktop && window.ShimiPlatform?.installUpdate) {
+            const autoBtn = document.createElement("button");
+            autoBtn.className = "btn btn-primary";
+            autoBtn.style.cssText = "font-size:11.5px;padding:3px 10px;margin-inline-start:6px;";
+            autoBtn.textContent = L("⬇️ تحديث وتثبيت تلقائي", "⬇️ Auto-Update Now");
+            autoBtn.addEventListener("click", async () => {
+              autoBtn.disabled = true;
+              els.checkUpdateBtn.disabled = true;
+              span.textContent = L("جاري تحميل التحديث...", "Downloading update...");
+              try {
+                const upd = await window.ShimiPlatform.installUpdate(targetAsset.browser_download_url, latestTag);
+                if (upd?.ok) {
+                  if (upd.restarting) {
+                    span.textContent = L("✓ تم التحميل! جاري تثبيت التحديث وإعادة تشغيل البرنامج...", "✓ Downloaded! Installing & restarting...");
+                  } else if (upd.installing || upd.needsPermission) {
+                    span.textContent = L("✓ تم تحميل التحديث — أكمل التثبيت من نافذة الأندرويد.", "✓ Downloaded — confirm install on Android.");
+                  } else if (upd.message) {
+                    span.textContent = upd.message;
+                  }
+                } else {
+                  span.textContent = upd?.error || L("تعذر التحديث التلقائي.", "Auto-update failed.");
+                  autoBtn.disabled = false;
+                }
+              } catch (err) {
+                span.textContent = err?.message || L("تعذر تحميل التحديث.", "Failed to download update.");
+                autoBtn.disabled = false;
+              } finally {
+                els.checkUpdateBtn.disabled = false;
+              }
+            });
+            els.updateStatusText.appendChild(autoBtn);
+          }
+
+          const linkBtn = document.createElement("button");
+          linkBtn.className = targetAsset?.browser_download_url && isLocalDesktop ? "btn" : "btn btn-primary";
+          linkBtn.style.cssText = "font-size:11.5px;padding:3px 10px;margin-inline-start:6px;";
+          linkBtn.textContent = L("فتح الصفحة ↗", "Open Release ↗");
+          linkBtn.addEventListener("click", () => openExternalUrl(rel.html_url || "https://github.com/biboiun/Shimi-reader-by-3mo-bibo/releases"));
+          els.updateStatusText.appendChild(linkBtn);
+        } else {
+          els.updateStatusText.textContent = L(
+            `✓ أنت تستخدم أحدث إصدار (v${SHIMI_APP_VERSION})`,
+            `✓ You are on the latest version (v${SHIMI_APP_VERSION})`
+          );
+        }
+      } catch {
+        els.updateStatusText.innerHTML = "";
+        const span = document.createElement("span");
+        span.textContent = L("تعذر الاتصال بـ GitHub. ", "Could not check GitHub. ");
+        const linkBtn = document.createElement("button");
+        linkBtn.className = "btn";
+        linkBtn.style.cssText = "font-size:11.5px;padding:2px 10px;";
+        linkBtn.textContent = L("فتح صفحة الإصدارات ↗", "Open Releases ↗");
+        linkBtn.addEventListener("click", () => openExternalUrl("https://github.com/biboiun/Shimi-reader-by-3mo-bibo/releases"));
+        els.updateStatusText.append(span, linkBtn);
+      } finally {
+        els.checkUpdateBtn.disabled = false;
+      }
+    });
+  }
+
+  // AI Full-Page Translation Modal (Gemini + FreeLLMAPI for Windows/Web + Google Free Fallback)
+  let lastAiTranslatedPlain = "";
+  function updateAiTrProviderUI() {
+    const isAndroid = Boolean(window.ShimiPlatform?.isAndroid?.());
+    if (els.aiTrFreellmOpt) {
+      els.aiTrFreellmOpt.hidden = isAndroid;
+      els.aiTrFreellmOpt.disabled = isAndroid;
+      if (isAndroid && els.aiTrProviderSelect?.value === "freellm") {
+        els.aiTrProviderSelect.value = "gemini";
+      }
+    }
+    if (els.aiTrGeminiKeyRow && els.aiTrProviderSelect) {
+      els.aiTrGeminiKeyRow.hidden = els.aiTrProviderSelect.value !== "gemini";
+    }
+    if (els.aiTrFreellmRow && els.aiTrProviderSelect) {
+      els.aiTrFreellmRow.hidden = isAndroid || els.aiTrProviderSelect.value !== "freellm";
+    }
+  }
+  function getFreellmConfig() {
+    const url = (els.aiTrFreellmUrlInput?.value || localStorage.getItem("shimi_freellm_url") || "").trim();
+    const apiKey = (els.aiTrFreellmKeyInput?.value || localStorage.getItem("shimi_freellm_api_key") || "").trim();
+    return { url, apiKey };
+  }
+  function openAiTranslateModal() {
+    if (!state.book || !els.aiTranslateModal) return;
+    if (els.aiTrGeminiKeyInput) {
+      els.aiTrGeminiKeyInput.value = localStorage.getItem("shimi_gemini_api_key") || "";
+    }
+    if (els.aiTrFreellmUrlInput) {
+      els.aiTrFreellmUrlInput.value = localStorage.getItem("shimi_freellm_url") || "";
+    }
+    if (els.aiTrFreellmKeyInput) {
+      els.aiTrFreellmKeyInput.value = localStorage.getItem("shimi_freellm_api_key") || "";
+    }
+    if (els.aiTrProviderSelect) {
+      const isAndroid = Boolean(window.ShimiPlatform?.isAndroid?.());
+      const hasGeminiKey = Boolean((localStorage.getItem("shimi_gemini_api_key") || "").trim());
+      if (!isAndroid && !hasGeminiKey) {
+        els.aiTrProviderSelect.value = "freellm";
+      } else if (isAndroid && els.aiTrProviderSelect.value === "freellm") {
+        els.aiTrProviderSelect.value = "gemini";
+      }
+    }
+    updateAiTrProviderUI();
+    if (els.aiTrStatus) els.aiTrStatus.textContent = "";
+    if (els.aiTrTestStatus) els.aiTrTestStatus.textContent = "";
+    if (els.aiTrStartInput) els.aiTrStartInput.value = "";
+    if (els.aiTrEndInput) els.aiTrEndInput.value = "";
+    if (els.aiTrProgressBar) els.aiTrProgressBar.hidden = true;
+    if (els.aiTrProgressFill) els.aiTrProgressFill.style.width = "0%";
+    if (els.aiTrOutput) els.aiTrOutput.innerHTML = "";
+    if (els.aiTrCopyBtn) els.aiTrCopyBtn.disabled = true;
+    if (els.aiTrStopBtn) els.aiTrStopBtn.hidden = true;
+    lastAiTranslatedPlain = "";
+    els.aiTranslateModal.hidden = false;
+  }
+  let aiTrAbortController = null;
+  if (els.aiTranslatePageBtn) els.aiTranslatePageBtn.addEventListener("click", openAiTranslateModal);
+  if (els.closeAiTrBtn) {
+    els.closeAiTrBtn.addEventListener("click", () => {
+      if (aiTrAbortController) aiTrAbortController.abort();
+      els.aiTranslateModal.hidden = true;
+    });
+  }
+  if (els.aiTrProviderSelect) els.aiTrProviderSelect.addEventListener("change", updateAiTrProviderUI);
+  if (els.aiTrGeminiKeyInput) {
+    els.aiTrGeminiKeyInput.addEventListener("input", () => {
+      localStorage.setItem("shimi_gemini_api_key", els.aiTrGeminiKeyInput.value.trim());
+    });
+  }
+  if (els.aiTrFreellmUrlInput) {
+    els.aiTrFreellmUrlInput.addEventListener("input", () => {
+      localStorage.setItem("shimi_freellm_url", els.aiTrFreellmUrlInput.value.trim());
+    });
+  }
+  if (els.aiTrFreellmKeyInput) {
+    els.aiTrFreellmKeyInput.addEventListener("input", () => {
+      localStorage.setItem("shimi_freellm_api_key", els.aiTrFreellmKeyInput.value.trim());
+    });
+  }
+  if (els.aiTrTestFreellmBtn) {
+    els.aiTrTestFreellmBtn.addEventListener("click", async () => {
+      els.aiTrTestFreellmBtn.disabled = true;
+      if (els.aiTrTestStatus) els.aiTrTestStatus.textContent = L("جاري اختبار الاتصال...", "Testing connection...");
+      const t0 = performance.now();
+      try {
+        const reply = await BookConverter.freellmChat("Reply with ONLY the word: OK", getFreellmConfig());
+        const ms = Math.round(performance.now() - t0);
+        if (els.aiTrTestStatus) {
+          els.aiTrTestStatus.textContent = L(`✓ الاتصال ناجح! (${ms} ms) — الرد: ${reply.slice(0, 25)}`, `✓ Connected! (${ms} ms) — Reply: ${reply.slice(0, 25)}`);
+        }
+      } catch (err) {
+        if (els.aiTrTestStatus) {
+          els.aiTrTestStatus.textContent = `✕ ${err?.message || L("فشل الاتصال.", "Connection failed.")}`;
+        }
+      } finally {
+        els.aiTrTestFreellmBtn.disabled = false;
+      }
+    });
+  }
+  if (els.aiTrGetKeyBtn) {
+    els.aiTrGetKeyBtn.addEventListener("click", () => openExternalUrl("https://aistudio.google.com/apikey"));
+  }
+  if (els.aiTrCopyBtn) {
+    els.aiTrCopyBtn.addEventListener("click", async () => {
+      if (!lastAiTranslatedPlain) return;
+      try {
+        await navigator.clipboard.writeText(lastAiTranslatedPlain);
+        els.aiTrStatus.textContent = L("✓ تم نسخ الترجمة.", "✓ Translation copied.");
+      } catch {
+        els.aiTrStatus.textContent = L("تعذر النسخ التلقائي.", "Copy failed.");
+      }
+    });
+  }
+  if (els.aiTrRunBtn) {
+    els.aiTrRunBtn.addEventListener("click", async () => {
+      if (!state.book) return;
+      els.aiTrRunBtn.disabled = true;
+      els.aiTrCopyBtn.disabled = true;
+      els.aiTrOutput.innerHTML = "";
+      els.aiTrStatus.textContent = L("جاري استخراج نص الصفحة وترجمتها...", "Extracting & translating page...");
+      try {
+        const rawText = (await state.book.getPageText(state.currentPage)) || "";
+        const clean = rawText.replace(/\r\n/g, "\n").trim();
+        if (!BookConverter.hasReadableText(clean)) {
+          els.aiTrStatus.textContent = L(
+            "🖼️ هذه الصفحة عبارة عن صورة — تم تخطيها تلقائياً من الترجمة.",
+            "🖼️ Image-only page — automatically skipped from translation."
+          );
+          return;
+        }
+        const provider = els.aiTrProviderSelect?.value || "gemini";
+        const targetLang = els.aiTrLangSelect?.value || "ar";
+        const geminiKey = els.aiTrGeminiKeyInput?.value?.trim() || "";
+        if (geminiKey) localStorage.setItem("shimi_gemini_api_key", geminiKey);
+
+        let translatedText = "";
+        let origParas = clean.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
+        let transParas = [];
+        if (provider === "free") {
+          const chunks = clean.match(/[\s\S]{1,1800}/g) || [clean];
+          const outParts = [];
+          for (const ch of chunks) {
+            const tr = await translateWebText(ch, targetLang);
+            outParts.push(tr?.ok && tr.translated ? tr.translated : ch);
+          }
+          translatedText = outParts.join("\n\n");
+          transParas = translatedText.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
+        } else {
+          const aiRes = await BookConverter.aiTranslatePageText(clean, targetLang, provider, geminiKey, getFreellmConfig());
+          translatedText = aiRes.text;
+          origParas = aiRes.origParas;
+          transParas = aiRes.transParas;
+        }
+
+        lastAiTranslatedPlain = translatedText;
+        els.aiTrCopyBtn.disabled = false;
+        els.aiTrStatus.textContent = L("✓ تمت الترجمة بنجاح.", "✓ Translation complete.");
+
+        const bilingual = Boolean(els.aiTrBilingualCheck?.checked);
+        const outDir = targetLang === "ar" ? "rtl" : "ltr";
+
+        if (bilingual) {
+          const count = Math.max(origParas.length, transParas.length);
+          for (let idx = 0; idx < count; idx++) {
+            const pair = document.createElement("div");
+            pair.className = "ai-tr-pair";
+            if (origParas[idx]) {
+              const oDiv = document.createElement("div");
+              oDiv.className = "ai-tr-orig";
+              oDiv.dir = "auto";
+              oDiv.textContent = origParas[idx];
+              pair.appendChild(oDiv);
+            }
+            if (transParas[idx]) {
+              const tDiv = document.createElement("div");
+              tDiv.className = "ai-tr-trans";
+              tDiv.dir = outDir;
+              tDiv.textContent = transParas[idx];
+              pair.appendChild(tDiv);
+            }
+            els.aiTrOutput.appendChild(pair);
+          }
+        } else {
+          els.aiTrOutput.dir = outDir;
+          els.aiTrOutput.textContent = translatedText;
+        }
+      } catch (err) {
+        console.error(err);
+        els.aiTrStatus.textContent = err?.message || L("حدث خطأ أثناء الترجمة.", "Translation failed.");
+      } finally {
+        els.aiTrRunBtn.disabled = false;
+      }
+    });
+  }
+  if (els.aiTrStopBtn) {
+    els.aiTrStopBtn.addEventListener("click", () => {
+      if (aiTrAbortController) aiTrAbortController.abort();
+    });
+  }
+  if (els.aiTrBookBtn) {
+    els.aiTrBookBtn.addEventListener("click", async () => {
+      if (!state.book) return;
+      const provider = els.aiTrProviderSelect?.value || "gemini";
+      const targetLang = els.aiTrLangSelect?.value || "ar";
+      const geminiKey = els.aiTrGeminiKeyInput?.value?.trim() || "";
+      if (geminiKey) localStorage.setItem("shimi_gemini_api_key", geminiKey);
+
+      if (provider === "gemini" && !geminiKey) {
+        els.aiTrStatus.textContent = L("يرجى إدخال مفتاح Gemini API أولاً.", "Please enter a Gemini API key first.");
+        return;
+      }
+
+      aiTrAbortController = new AbortController();
+      els.aiTrRunBtn.disabled = true;
+      els.aiTrBookBtn.disabled = true;
+      els.aiTrCopyBtn.disabled = true;
+      if (els.aiTrStopBtn) els.aiTrStopBtn.hidden = false;
+      if (els.aiTrProgressBar) els.aiTrProgressBar.hidden = false;
+      if (els.aiTrProgressFill) els.aiTrProgressFill.style.width = "0%";
+      els.aiTrOutput.innerHTML = "";
+      els.aiTrStatus.textContent = L("جاري تحضير الكتاب للترجمة...", "Preparing book for translation...");
+
+      try {
+        const res = await BookConverter.translateBookToEpub(
+          state.book,
+          {
+            targetLang,
+            provider,
+            geminiApiKey: geminiKey,
+            freellmConfig: getFreellmConfig(),
+            bilingual: Boolean(els.aiTrBilingualCheck?.checked),
+            startUnit: els.aiTrStartInput ? els.aiTrStartInput.value : "",
+            endUnit: els.aiTrEndInput ? els.aiTrEndInput.value : "",
+            translateFn: translateWebText,
+            signal: aiTrAbortController.signal,
+          },
+          (done, total, statusMsg) => {
+            const pct = Math.round((done / Math.max(1, total)) * 100);
+            if (els.aiTrProgressFill) els.aiTrProgressFill.style.width = `${pct}%`;
+            els.aiTrStatus.textContent = statusMsg || L(`جاري الترجمة... ${pct}%`, `Translating... ${pct}%`);
+          }
+        );
+
+        let targetFolder = "كتب فردية";
+        if (state.bookId) {
+          const curRec = await ReaderStorage.getBook(state.bookId);
+          if (curRec?.folder) targetFolder = curRec.folder;
+        }
+        const newBook = await BookEngine.loadBuffer(res.buffer, res.outName);
+        const coverDataUrl = await newBook.getCoverDataUrl();
+        const newId = `tr_${res.outName}_${res.buffer.byteLength}`;
+        await ReaderStorage.saveBook({
+          id: newId,
+          fileName: res.outName,
+          title: newBook.title,
+          type: newBook.type,
+          folder: targetFolder,
+          author: newBook.author || "",
+          year: "",
+          publisher: "",
+          synopsis: "",
+          buffer: res.buffer,
+          coverDataUrl,
+          totalPages: newBook.totalPages,
+          lastPage: 0,
+          lastOpened: Date.now(),
+        });
+        newBook.cleanup();
+        renderBookshelf();
+
+        const saveRes = await saveConvertedBlobNative(res.blob, res.outName);
+        els.aiTrStatus.textContent = saveRes.ok
+          ? L(`✓ تمت ترجمة الكتاب كاملاً وإضافته للمكتبة وحفظه: ${saveRes.path}`, `✓ Book translated, added to library, and saved: ${saveRes.path}`)
+          : L("✓ تمت ترجمة الكتاب كاملاً وإضافته للمكتبة!", "✓ Whole book translated and added to library!");
+      } catch (err) {
+        console.error(err);
+        els.aiTrStatus.textContent = err?.message || L("حدث خطأ أثناء ترجمة الكتاب.", "Book translation failed.");
+      } finally {
+        aiTrAbortController = null;
+        els.aiTrRunBtn.disabled = false;
+        els.aiTrBookBtn.disabled = false;
+        if (els.aiTrStopBtn) els.aiTrStopBtn.hidden = true;
+      }
+    });
+  }
+
   // Book Converter (PDF <-> EPUB)
   let convSource = null; // { buffer, fileName, type }
   let lastConvertedResult = null;
@@ -3309,6 +3764,7 @@
       els.convPdfModeRow.hidden = true;
       if (els.convOcrLangRow) els.convOcrLangRow.hidden = true;
       if (els.convGeminiKeyRow) els.convGeminiKeyRow.hidden = true;
+      if (els.convOcrRangeRow) els.convOcrRangeRow.hidden = true;
       els.convComicTargetRow.hidden = true;
       els.startConvertBtn.disabled = true;
       els.convStatusText.textContent = "";
@@ -3324,6 +3780,9 @@
     }
     if (els.convGeminiKeyRow) {
       els.convGeminiKeyRow.hidden = !(isPdf && pdfMode === "gemini_ocr");
+    }
+    if (els.convOcrRangeRow) {
+      els.convOcrRangeRow.hidden = !(isPdf && isOcrMode);
     }
     els.convComicTargetRow.hidden = !isComic;
     els.startConvertBtn.disabled = false;
@@ -3341,7 +3800,7 @@
     }
   }
 
-  els.openConverterBtn.addEventListener("click", async () => {
+  async function openConverterModal(preselectBookId = "", preferredPdfMode = "") {
     convSource = null;
     els.convFileInput.value = "";
     els.convProgressBar.hidden = true;
@@ -3349,17 +3808,48 @@
     if (els.convGeminiKeyInput) {
       els.convGeminiKeyInput.value = localStorage.getItem("shimi_gemini_api_key") || "";
     }
+    if (els.convStartPageInput) els.convStartPageInput.value = "";
+    if (els.convEndPageInput) els.convEndPageInput.value = "";
+
     els.convLibrarySelect.innerHTML = `<option value="">${L("-- اختر كتاباً --", "-- Select a book --")}</option>`;
     const books = await ReaderStorage.getAllBooks();
     for (const b of books) {
       const opt = document.createElement("option");
       opt.value = b.id;
-      opt.textContent = `[${b.type.toUpperCase()}] ${b.title}`;
+      const folderTag = b.folder && b.folder !== "كتب فردية" ? `${b.folder} • ` : "";
+      opt.textContent = `[${b.type.toUpperCase()}] ${folderTag}${b.title}`;
       els.convLibrarySelect.appendChild(opt);
     }
+
+    if (preselectBookId) {
+      els.convLibrarySelect.value = preselectBookId;
+      const rec = await ReaderStorage.getBook(preselectBookId);
+      if (rec?.buffer) {
+        convSource = {
+          buffer: rec.buffer,
+          fileName: rec.fileName,
+          type: rec.type,
+          folder: rec.folder || "كتب فردية",
+        };
+        if (preferredPdfMode && rec.type === "pdf") {
+          els.convPdfModeSelect.value = preferredPdfMode;
+        }
+      }
+    }
+
     updateConvSourceUI();
     els.converterModal.hidden = false;
-  });
+  }
+
+  els.openConverterBtn.addEventListener("click", () => openConverterModal());
+  if (els.readerConvertBtn) {
+    els.readerConvertBtn.addEventListener("click", () => {
+      if (!state.bookId) return;
+      const hasGemKey = Boolean((localStorage.getItem("shimi_gemini_api_key") || "").trim());
+      const defMode = state.book?.type === "pdf" ? (hasGemKey ? "gemini_ocr" : "ocr") : "";
+      openConverterModal(state.bookId, defMode);
+    });
+  }
 
   els.closeConvBtn.addEventListener("click", () => { els.converterModal.hidden = true; });
   els.cancelConvBtn.addEventListener("click", () => { els.converterModal.hidden = true; });
@@ -3414,8 +3904,8 @@
     }
     els.convFileInput.value = "";
     const rec = await ReaderStorage.getBook(id);
-    if (rec) {
-      convSource = { buffer: rec.buffer, fileName: rec.fileName, type: rec.type };
+    if (rec?.buffer) {
+      convSource = { buffer: rec.buffer, fileName: rec.fileName, type: rec.type, folder: rec.folder || "كتب فردية" };
       updateConvSourceUI();
     }
   });
@@ -3445,7 +3935,11 @@
         const ocrLang = els.convOcrLangSelect ? els.convOcrLangSelect.value : "ara";
         const geminiKey = els.convGeminiKeyInput ? els.convGeminiKeyInput.value.trim() : "";
         if (geminiKey) localStorage.setItem("shimi_gemini_api_key", geminiKey);
-        res = await BookConverter.pdfToEpub(convSource.buffer, convSource.fileName, onProg, els.convPdfModeSelect.value, ocrLang, geminiKey);
+        const pageRange = {
+          start: els.convStartPageInput ? els.convStartPageInput.value : "",
+          end: els.convEndPageInput ? els.convEndPageInput.value : "",
+        };
+        res = await BookConverter.pdfToEpub(convSource.buffer, convSource.fileName, onProg, els.convPdfModeSelect.value, ocrLang, geminiKey, pageRange);
       } else if (convSource.type === "cbr" || convSource.type === "cbz") {
         const target = els.convComicTargetSelect.value;
         res = target === "cbz"
@@ -3467,7 +3961,7 @@
           fileName: res.outName,
           title: book.title,
           type: book.type,
-          folder: "كتب فردية",
+          folder: convSource.folder || "كتب فردية",
           author: book.author || "",
           year: book.year || "",
           publisher: book.publisher || "",
@@ -3524,6 +4018,16 @@
   els.editBdMetaBtn.addEventListener("click", () => {
     if (state.previewBookRecord) openCategoryModal(state.previewBookRecord);
   });
+  if (els.convertBdBookBtn) {
+    els.convertBdBookBtn.addEventListener("click", () => {
+      const rec = state.previewBookRecord;
+      if (!rec) return;
+      els.bookDetailsModal.hidden = true;
+      const hasGemKey = Boolean((localStorage.getItem("shimi_gemini_api_key") || "").trim());
+      const defMode = rec.type === "pdf" ? (hasGemKey ? "gemini_ocr" : "ocr") : "";
+      openConverterModal(rec.id, defMode);
+    });
+  }
   els.deleteBdBookBtn.addEventListener("click", async () => {
     const rec = state.previewBookRecord;
     if (!rec) return;
@@ -3673,6 +4177,53 @@
   }
 
   els.blankPagesBtn.addEventListener("click", () => toggleKeepBlanks());
+
+  async function deleteCurrentBookPage() {
+    if (!state.book || !state.bookId || !state.book.setUserHiddenPages || !state.book.getOrigPageKey) return;
+    if (state.book.totalPages <= 1) {
+      alert(L("لا يمكن حذف آخر صفحة متبقية في الكتاب.", "Cannot delete the last remaining page."));
+      return;
+    }
+    const ok = await uiConfirm(
+      L(`هل تريد حذف الصفحة رقم ${state.currentPage + 1} من هذا الكتاب؟ (يمكنك استرجاعها لاحقاً)`, `Delete page ${state.currentPage + 1} from this book? (You can restore it later)`),
+      L("حذف الصفحة", "Delete Page")
+    );
+    if (!ok) return;
+    const key = state.book.getOrigPageKey(state.currentPage);
+    const saved = new Set(JSON.parse(localStorage.getItem(`reader_deletedPages_${state.bookId}`) || "[]"));
+    saved.add(key);
+    localStorage.setItem(`reader_deletedPages_${state.bookId}`, JSON.stringify(Array.from(saved)));
+    state.book.setUserHiddenPages(saved);
+    if (state.currentPage >= state.book.totalPages) {
+      state.currentPage = Math.max(0, state.book.totalPages - 1);
+    }
+    if (els.deletePageBtn) els.deletePageBtn.hidden = state.book.totalPages <= 1;
+    if (els.restoreDeletedPagesBtn) els.restoreDeletedPagesBtn.hidden = saved.size === 0;
+    buildToc();
+    refreshCurrentView();
+    updatePageIndicators();
+    ReaderStorage.updateBookMeta(state.bookId, { totalPages: state.book.totalPages, lastPage: state.currentPage });
+  }
+
+  async function restoreDeletedBookPages() {
+    if (!state.book || !state.bookId || !state.book.setUserHiddenPages) return;
+    const ok = await uiConfirm(
+      L("هل تريد استرجاع جميع الصفحات المحذوفة في هذا الكتاب؟", "Restore all deleted pages in this book?"),
+      L("استرجاع الصفحات", "Restore Pages")
+    );
+    if (!ok) return;
+    localStorage.removeItem(`reader_deletedPages_${state.bookId}`);
+    state.book.setUserHiddenPages(new Set());
+    if (els.deletePageBtn) els.deletePageBtn.hidden = state.book.totalPages <= 1;
+    if (els.restoreDeletedPagesBtn) els.restoreDeletedPagesBtn.hidden = true;
+    buildToc();
+    refreshCurrentView();
+    updatePageIndicators();
+    ReaderStorage.updateBookMeta(state.bookId, { totalPages: state.book.totalPages });
+  }
+
+  if (els.deletePageBtn) els.deletePageBtn.addEventListener("click", deleteCurrentBookPage);
+  if (els.restoreDeletedPagesBtn) els.restoreDeletedPagesBtn.addEventListener("click", restoreDeletedBookPages);
   els.coverOffsetBtn.addEventListener("click", () => {
     if (!state.book) return;
     state.coverOffset = !state.coverOffset;
@@ -4313,6 +4864,24 @@
       }
       if (!state.book.isComic) {
         items.push({ icon: "🗣️", label: L("قراءة صوتية", "Read Aloud"), active: state.ttsPlaying, onClick: () => { els.ttsPanel.hidden = false; } });
+        items.push({ icon: "🌐✨", label: L("ترجمة الصفحة", "AI Translate"), onClick: () => openAiTranslateModal() });
+      }
+      if (state.book.setUserHiddenPages && state.bookId && state.book.totalPages > 1) {
+        items.push({ icon: "🗑️", label: L("حذف الصفحة", "Delete Page"), onClick: () => deleteCurrentBookPage() });
+      }
+      if (state.bookId && JSON.parse(localStorage.getItem(`reader_deletedPages_${state.bookId}`) || "[]").length > 0) {
+        items.push({ icon: "↩️📄", label: L("استرجاع المحذوف", "Restore Pages"), onClick: () => restoreDeletedBookPages() });
+      }
+      if (state.bookId) {
+        items.push({
+          icon: "🔄",
+          label: L("تحويل / OCR", "Convert / OCR"),
+          onClick: () => {
+            const hasGemKey = Boolean((localStorage.getItem("shimi_gemini_api_key") || "").trim());
+            const defMode = state.book?.type === "pdf" ? (hasGemKey ? "gemini_ocr" : "ocr") : "";
+            openConverterModal(state.bookId, defMode);
+          },
+        });
       }
       items.push({
         icon: "⇄",

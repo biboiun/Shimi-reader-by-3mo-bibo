@@ -1,5 +1,53 @@
 # Changelog / سجل التغييرات
 
+## [v0.3.6] - 2026-12-03
+
+<div dir="rtl">
+
+### ✨ المميزات والتحديثات الجديدة (بالعربية)
+- **ترجمة الصفحة والكتاب كاملاً بالذكاء الاصطناعي (`🌐✨`):**
+  - إضافة نافذة **ترجمة الصفحة والكتاب كاملاً** داخل القارئ (في الشريط العلوي وأدوات الموبايل)، مع دعم وضع **ثنائي اللغة** (النص الأصلي وتحته الترجمة) أو الترجمة فقط، وزر نسخ سريع.
+  - **تصدير الكتاب كاملاً كـ EPUB مترجم (`📚 ترجمة الكتاب كاملاً`):** مع شريط تقدم، وزر إيقاف، وإضافة الكتاب المترجم تلقائياً لنفس السلسلة في المكتبة.
+  - **تخطي الصور تلقائياً:** يتم تخطي أي صفحة مصورة أو غلاف أو رسمة داخل ملفات `EPUB` و `PDF` تلقائياً بدون ترجمتها مع الحفاظ على الصور كما هي.
+  - **تحديد نطاق الصفحات / الفصول (`من ... إلى ...`):** لاختيار بداية ونهاية الترجمة عند ترجمة الكتاب كاملاً.
+  - **دعم 3 محركات ترجمة + تحقق صارم بصيغة JSON:**
+    - **✨ Gemini AI (`gemini-3.5-flash-lite`)** على الويندوز والويب والأندرويد، مع إعادة المحاولة تلقائياً عند `429 / 503` و `responseMimeType: "application/json"`.
+    - **🆓 FreeLLMAPI** على **الويندوز والويب فقط** مع حقول البوابة (`Gateway URL`) والمفتاح الاختياري، وزر **🔌 اختبار الاتصال**، وإكمال `/v1/chat/completions` تلقائياً، وتمرير طلبات الـ CORS المحلية، واكتشاف الموديل من `/v1/models`، وتقسيم الدفعات تلقائياً لتجنب الـ Timeout.
+    - **⚡ ترجمة سريعة مجانية** كخيار احتياطي بدون مفتاح.
+    - **فحص JSON الصارم (`parseTranslationJson`):** إذا رفض النموذج المحتوى أو رجّع رداً غير صالح أو ناقصاً، تتوقف الترجمة فوراً برسالة خطأ واضحة بدلاً من إدخال نص اعتذار داخل الكتاب.
+- **تحويل و OCR مباشر للكتب الموجودة في المكتبة (`🔄`):**
+  - إضافة أزرار **تحويل / OCR** مباشرة على كل سطر كتاب/فصل في السلاسل، وفي نافذة **تفاصيل الكتاب**، وفي **الشريط العلوي وأدوات الموبايل** أثناء القراءة، مع حفظ الملف الناتج في نفس السلسلة.
+  - إضافة حقلي **تحديد نطاق الصفحات (`من صفحة ... إلى صفحة ...`)** في محول `PDF → EPUB (OCR)`.
+- **حذف واسترجاع صفحات الكتب (`🗑️` / `↩️📄`):**
+  - إضافة زر لحذف/إخفاء أي صفحة غير مرغوب فيها من كتب `PDF` و `EPUB` (مع استبعادها تلقائياً من القراءة وترجمة الكتاب كاملاً) وزر **↩️📄 استرجاع الصفحات المحذوفة** لإعادتها في أي وقت.
+- **التحقق من التحديثات والتحديث التلقائي (`🔄`):**
+  - إضافة زر **التحقق من التحديثات** داخل نافذة `ℹ️ عني / About` مع **تحديث وتثبيت تلقائي** على الويندوز (`Shimi-v0.3.6-Windows.zip` عبر `/api/self_update`) والأندرويد (`Shimi-v0.3.6-Android.apk` عبر `OkHttp` + `FileProvider` + `REQUEST_INSTALL_PACKAGES`).
+- **تحديث الإصدار:** ترقية رقم الإصدار إلى **v0.3.6** عبر الويب، الديسكتوب (`Shimi.exe` و `Shimi-v0.3.6-Windows.zip`)، والأندرويد (`versionCode = 6`, `Shimi-v0.3.6-Android.apk`).
+
+</div>
+
+### ✨ New Features & Improvements (English)
+- **AI Page & Whole-Book Translation (`🌐✨`):**
+  - Added **AI Page & Whole-Book Translation** modal in the reader toolbar and mobile sheet, supporting **Bilingual** (stacked original + translation) or translation-only display and one-click copy.
+  - **Whole-Book Translation (`📚 Translate Whole Book (EPUB)`):** translates books into a clean `.epub` with progress bar, Stop button, and automatic saving into the same series folder.
+  - **Automatic Image Skipping:** image-only pages, covers, and illustrations in `EPUB` and `PDF` are automatically skipped from translation and preserved untouched.
+  - **Translation Page/Chapter Range (`From ... To ...`):** skip unwanted intro/appendix pages during whole-book translation.
+  - **3 Translation Engines + Strict JSON Validation:**
+    - **✨ Gemini AI (`gemini-3.5-flash-lite`)** across Windows, Web, and Android with `application/json` output mode and `429 / 503` auto-retry.
+    - **🆓 FreeLLMAPI** on **Windows & Web only** with configurable **Gateway URL** & optional API Key, **🔌 Test Connection** button, automatic `/v1/chat/completions` URL normalization, local CORS fallback (`/api/freellm_forward`), `/v1/models` auto-discovery, and adaptive small-batch splitting to prevent timeouts.
+    - **⚡ Fast Free Translation** fallback without an API key.
+    - **Strict JSON Validation (`parseTranslationJson`):** rejects non-JSON, incomplete, or refusal responses with a clear error instead of writing refusal text into the book.
+- **Direct Convert / OCR for Existing Library Books (`🔄`):**
+  - Added direct **Convert / OCR** buttons on series book rows, in the **Book Details** modal, and in the **Reader toolbar / mobile sheet**, preserving the book's series folder on save.
+  - Added optional **Page Range (`From page ... To page ...`)** to the `PDF → EPUB (OCR)` converter.
+- **Delete & Restore Book Pages (`🗑️` / `↩️📄`):**
+  - Added per-book page deletion/hiding for both `PDF` and `EPUB` (persisted per book and excluded from whole-book translation) plus a **Restore Deleted Pages** button.
+- **In-App Update Checker & Auto-Updater (`🔄`):**
+  - Added **Check for Updates** in the `ℹ️ About` modal with one-click **Auto-Update & Install** for Windows (`Shimi-v0.3.6-Windows.zip` via `/api/self_update`) and Android (`Shimi-v0.3.6-Android.apk` via `OkHttp` + `FileProvider` + `REQUEST_INSTALL_PACKAGES`).
+- **Version Bump:** Updated version to **v0.3.6** across Web, Desktop (`Shimi.exe` & `Shimi-v0.3.6-Windows.zip`), and Android (`versionCode = 6`, `Shimi-v0.3.6-Android.apk`).
+
+---
+
 ## [v0.3.5] - 2026-12-01
 
 <div dir="rtl">
@@ -14,7 +62,7 @@
 - **إصلاحات مهمة:**
   - **إصلاح حذف الكتب الفردية:** عند حذف آخر كتاب في قسم «كتب فردية» أو في أي مجموعة، يعود التطبيق تلقائياً لشاشة المكتبة الرئيسية بدلاً من البقاء على شاشة فارغة، مع زر رجوع احتياطي عند تصفية نتائج البحث.
   - **تحسينات الأندرويد:** إصلاح مساحات النوتش على أجهزة شاومي وAndroid 15، تحسين استقرار القراءة الصوتية (Android TTS)، وضبط اتجاه الشاشة (عمودي للهواتف بدون 3D Flip، وأفقي + 3D Flip للتابلت والأجهزة القابلة للطي).
-- **تحديث الإصدار:** ترقية رقم الإصدار إلى **v0.3.5** عبر الويب، الديسكتوب (`Shimi.exe` + `Shimi v0.3.5.zip`)، والأندرويد (`versionCode = 5`, `Shimi-v0.3.5-Android.apk`).
+- **تحديث الإصدار:** ترقية رقم الإصدار إلى **v0.3.5** عبر الويب، الديسكتوب (`Shimi.exe` + `Shimi-v0.3.5-Windows.zip`)، والأندرويد (`versionCode = 5`, `Shimi-v0.3.5-Android.apk`).
 
 </div>
 
@@ -28,7 +76,7 @@
 - **Bug Fixes:**
   - **Fixed Standalone Book Deletion Navigation:** Deleting the last book inside "Standalone Books" (or any series) now automatically returns to the main library view, plus a safety Back button when filters match zero books.
   - **Android Polish:** Fixed Xiaomi / Android 15 cutout & notch insets, improved Android TTS initialization (`STREAM_MUSIC`, `<queries>`, Google TTS fallback, sheet touch propagation), and enforced adaptive orientation/flip policy (portrait-only on phones; landscape + 3D flip on tablets/foldables).
-- **Version Bump:** Updated version to **v0.3.5** across Web, Desktop (`Shimi.exe` & `Shimi v0.3.5.zip`), and Android (`versionCode = 5`, `Shimi-v0.3.5-Android.apk`).
+- **Version Bump:** Updated version to **v0.3.5** across Web, Desktop (`Shimi.exe` & `Shimi-v0.3.5-Windows.zip`), and Android (`versionCode = 5`, `Shimi-v0.3.5-Android.apk`).
 
 ---
 

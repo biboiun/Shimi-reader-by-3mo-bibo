@@ -10,8 +10,10 @@ import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.ViewGroup
@@ -28,6 +30,7 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -40,11 +43,15 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
@@ -63,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingFolderCallback: ((JSONObject) -> Unit)? = null
     private var pendingSaveCallback: ((JSONObject) -> Unit)? = null
     private var pendingSaveTempFile: File? = null
+    private var pendingApkInstallFile: File? = null
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingExternalUri: Uri? = null
     private var pageLoaded = false
@@ -144,6 +152,82 @@ class MainActivity : AppCompatActivity() {
                 try { tmpFile.delete() } catch (_: Exception) {}
             }
         }.start()
+    }
+
+    private val installPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val apkFile = pendingApkInstallFile
+        pendingApkInstallFile = null
+        if (apkFile != null && apkFile.exists() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
+            launchApkInstaller(apkFile)
+        }
+    }
+
+    fun installApkUpdate(apkUrl: String, tag: String, callback: (JSONObject) -> Unit) {
+        val allowed = apkUrl.startsWith("https://github.com/biboiun/Shimi-reader-by-3mo-bibo/") ||
+            apkUrl.startsWith("https://objects.githubusercontent.com/") ||
+            apkUrl.startsWith("https://release-assets.githubusercontent.com/")
+        if (!allowed) {
+            callback(JSONObject().put("ok", false).put("error", "رابط التحديث غير صالح."))
+            return
+        }
+        Thread {
+            try {
+                val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+                val safeTag = tag.replace(Regex("[^A-Za-z0-9._-]+"), "_")
+                val apkFile = File(updatesDir, "Shimi-$safeTag.apk")
+                val client = OkHttpClient.Builder()
+                    .connectTimeout(20, TimeUnit.SECONDS)
+                    .readTimeout(120, TimeUnit.SECONDS)
+                    .followRedirects(true)
+                    .followSslRedirects(true)
+                    .build()
+                val req = Request.Builder()
+                    .url(apkUrl)
+                    .header("User-Agent", "Shimi-Android-Updater/0.3.6")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        callback(JSONObject().put("ok", false).put("error", "HTTP ${resp.code}"))
+                        return@Thread
+                    }
+                    val body = resp.body ?: run {
+                        callback(JSONObject().put("ok", false).put("error", "Empty APK response"))
+                        return@Thread
+                    }
+                    FileOutputStream(apkFile).use { out ->
+                        body.byteStream().copyTo(out)
+                    }
+                }
+
+                runOnUiThread {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                        pendingApkInstallFile = apkFile
+                        Toast.makeText(this, "فعّل السماح بتثبيت التطبيقات من هذا المصدر لإكمال التحديث", Toast.LENGTH_LONG).show()
+                        val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                        installPermissionLauncher.launch(intent)
+                        callback(JSONObject().put("ok", true).put("needsPermission", true))
+                    } else {
+                        launchApkInstaller(apkFile)
+                        callback(JSONObject().put("ok", true).put("installing", true))
+                    }
+                }
+            } catch (e: Exception) {
+                callback(JSONObject().put("ok", false).put("error", e.message ?: "Download failed"))
+            }
+        }.start()
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        try {
+            val contentUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "تعذر فتح مثبّت التحديث: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")

@@ -919,12 +919,174 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
             return
+        if path == "/api/freellm_forward":
+            length = int(self.headers.get("Content-Length") or "0")
+            raw = self.rfile.read(min(length, 131072))
+            try:
+                body = json.loads(raw.decode("utf-8"))
+            except Exception:
+                body = {}
+            target_url = (body.get("url") or "").strip()
+            api_key = (body.get("apiKey") or "free").strip()
+            req_payload = body.get("payload") or {}
+            result = forward_openai_chat(target_url, api_key, req_payload)
+            payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if path == "/api/self_update":
+            length = int(self.headers.get("Content-Length") or "0")
+            raw = self.rfile.read(min(length, 32768))
+            try:
+                body = json.loads(raw.decode("utf-8"))
+            except Exception:
+                body = {}
+            url = (body.get("url") or "").strip()
+            tag = (body.get("tag") or "latest").strip()
+            result = start_windows_self_update(url, tag)
+            payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         self.send_response(404)
         self.end_headers()
 
     def log_message(self, format, *args):
         if args and len(args) >= 2 and str(args[1]).startswith(("4", "5")):
             super().log_message(format, *args)
+
+
+def forward_openai_chat(target_url, api_key, req_payload):
+    if not target_url.startswith(("http://", "https://")):
+        return {"ok": False, "error": "رابط البوابة يجب أن يبدأ بـ http:// أو https://"}
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {api_key or 'free'}",
+        "User-Agent": "Shimi/0.3.6",
+    }
+    try:
+        req = urllib.request.Request(
+            target_url,
+            data=json.dumps(req_payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        return {"ok": True, "data": data}
+    except urllib.error.HTTPError as he:
+        err_body = ""
+        try:
+            err_body = he.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        # If gateway rejects default model name, auto-discover first model from /models
+        if he.code in (400, 404) and "/chat/completions" in target_url:
+            try:
+                models_url = target_url.replace("/chat/completions", "/models")
+                mreq = urllib.request.Request(models_url, headers=headers, method="GET")
+                with urllib.request.urlopen(mreq, timeout=10) as mresp:
+                    mdata = json.loads(mresp.read().decode("utf-8", errors="replace"))
+                first_model = (mdata.get("data") or [{}])[0].get("id")
+                if first_model and first_model != req_payload.get("model"):
+                    retry_payload = dict(req_payload)
+                    retry_payload["model"] = first_model
+                    rreq = urllib.request.Request(
+                        target_url,
+                        data=json.dumps(retry_payload).encode("utf-8"),
+                        headers=headers,
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(rreq, timeout=45) as rresp:
+                        rdata = json.loads(rresp.read().decode("utf-8", errors="replace"))
+                    return {"ok": True, "data": rdata}
+            except Exception:
+                pass
+        return {"ok": False, "error": f"HTTP {he.code}: {err_body[:200] or he.reason}"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def start_windows_self_update(url, tag="latest"):
+    allowed_prefixes = (
+        "https://github.com/biboiun/Shimi-reader-by-3mo-bibo/",
+        "https://objects.githubusercontent.com/",
+        "https://release-assets.githubusercontent.com/",
+    )
+    if not url or not url.startswith(allowed_prefixes):
+        return {"ok": False, "error": "رابط التحديث غير صالح أو غير موثوق."}
+
+    safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", tag or "latest")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Shimi-Updater/0.3.6"})
+        tmp_root = Path(tempfile.gettempdir()) / f"shimi_upd_{os.getpid()}"
+        tmp_root.mkdir(parents=True, exist_ok=True)
+        zip_path = tmp_root / f"Shimi-{safe_tag}.zip"
+
+        with urllib.request.urlopen(req, timeout=120) as resp, open(zip_path, "wb") as out_f:
+            shutil.copyfileobj(resp, out_f)
+
+        if not getattr(sys, "frozen", False):
+            downloads_dir = Path.home() / "Downloads"
+            downloads_dir.mkdir(parents=True, exist_ok=True)
+            dest_zip = downloads_dir / zip_path.name
+            shutil.copy2(zip_path, dest_zip)
+            shutil.rmtree(tmp_root, ignore_errors=True)
+            return {
+                "ok": True,
+                "restarting": False,
+                "downloaded_path": str(dest_zip),
+                "message": f"تم تحميل التحديث إلى مجلد التنزيلات: {dest_zip}",
+            }
+
+        extract_dir = tmp_root / "extracted"
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(extract_dir)
+
+        exe_candidates = list(extract_dir.rglob("Shimi.exe"))
+        if not exe_candidates:
+            shutil.rmtree(tmp_root, ignore_errors=True)
+            return {"ok": False, "error": "الأرشيف المحمّل لا يحتوي على Shimi.exe."}
+
+        new_app_dir = exe_candidates[0].parent
+        current_exe = Path(sys.executable).resolve()
+        install_dir = current_exe.parent
+        pid = os.getpid()
+
+        bat_path = Path(tempfile.gettempdir()) / f"shimi_apply_update_{pid}.bat"
+        bat_content = (
+            "@echo off\r\n"
+            "chcp 65001 >nul\r\n"
+            f":wait_pid\r\n"
+            f"tasklist /FI \"PID eq {pid}\" 2>NUL | find /I \"{pid}\" >NUL\r\n"
+            "if not errorlevel 1 (\r\n"
+            "  timeout /t 1 /nobreak >nul\r\n"
+            "  goto wait_pid\r\n"
+            ")\r\n"
+            f"robocopy \"{new_app_dir}\" \"{install_dir}\" /E /IS /IT /R:5 /W:1 >nul\r\n"
+            f"start \"\" \"{current_exe}\"\r\n"
+            f"rmdir /S /Q \"{tmp_root}\" >nul 2>&1\r\n"
+            "del \"%~f0\" >nul 2>&1\r\n"
+        )
+        bat_path.write_text(bat_content, encoding="utf-8")
+
+        creation_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        subprocess.Popen(["cmd.exe", "/c", str(bat_path)], creationflags=creation_flags, close_fds=True)
+
+        def _exit_soon():
+            time.sleep(0.7)
+            os._exit(0)
+
+        threading.Thread(target=_exit_soon, daemon=True).start()
+        return {"ok": True, "restarting": True}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 class ReusableTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):

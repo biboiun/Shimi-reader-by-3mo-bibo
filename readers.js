@@ -89,12 +89,22 @@ class PdfBook {
     this._textCache = new Map();
     this._canvasCache = new Map();
     this.blankOriginalIndices = new Set();
+    this.userHiddenPages = new Set();
     this.hideBlanks = true;
     this.pageMap = Array.from({ length: pdfDoc.numPages }, (_, i) => i);
   }
 
   origPageIdx(viewIndex) {
     return this.pageMap[viewIndex] ?? viewIndex;
+  }
+
+  getOrigPageKey(viewIndex) {
+    return String(this.origPageIdx(viewIndex));
+  }
+
+  setUserHiddenPages(hiddenSet) {
+    this.userHiddenPages = new Set(Array.from(hiddenSet || []).map(String));
+    this.setHideBlanks(this.hideBlanks);
   }
 
   async detectBlankPages() {
@@ -133,15 +143,13 @@ class PdfBook {
 
   setHideBlanks(hide) {
     this.hideBlanks = hide;
-    if (!hide || this.blankOriginalIndices.size === 0) {
-      this.pageMap = Array.from({ length: this.pdfDoc.numPages }, (_, i) => i);
-    } else {
-      const filtered = [];
-      for (let i = 0; i < this.pdfDoc.numPages; i++) {
-        if (!this.blankOriginalIndices.has(i)) filtered.push(i);
-      }
-      this.pageMap = filtered.length ? filtered : Array.from({ length: this.pdfDoc.numPages }, (_, i) => i);
+    const filtered = [];
+    for (let i = 0; i < this.pdfDoc.numPages; i++) {
+      if (hide && this.blankOriginalIndices.has(i)) continue;
+      if (this.userHiddenPages.has(String(i))) continue;
+      filtered.push(i);
     }
+    this.pageMap = filtered.length ? filtered : Array.from({ length: this.pdfDoc.numPages }, (_, i) => i);
     this.totalPages = this.pageMap.length;
     this._canvasCache.clear();
   }
@@ -738,13 +746,28 @@ class EpubBook {
 
     this.allPages = pages;
     this.blankCount = pages.filter((p) => p.isBlank).length;
+    this.userHiddenPages = this.userHiddenPages || new Set();
     this.hideBlanks = opts.hideBlanks !== false;
     this.setHideBlanks(this.hideBlanks, chapterStartPage);
   }
 
+  getOrigPageKey(viewIndex) {
+    const p = this.pages?.[viewIndex];
+    return p ? `${p.chapterIndex}_${p.localPage}` : String(viewIndex);
+  }
+
+  setUserHiddenPages(hiddenSet) {
+    this.userHiddenPages = new Set(Array.from(hiddenSet || []).map(String));
+    this.setHideBlanks(this.hideBlanks);
+  }
+
   setHideBlanks(hide, chapterStartPage) {
     this.hideBlanks = hide;
-    const filtered = hide ? this.allPages.filter((p) => !p.isBlank) : this.allPages;
+    const filtered = this.allPages.filter((p) => {
+      if (hide && p.isBlank) return false;
+      if (this.userHiddenPages && this.userHiddenPages.has(`${p.chapterIndex}_${p.localPage}`)) return false;
+      return true;
+    });
     this.pages = filtered.length ? filtered : this.allPages;
     this.totalPages = this.pages.length;
 

@@ -239,5 +239,20 @@
       }
       return "desktop";
     },
+
+    async installUpdate(url, tag) {
+      if (isAndroid()) {
+        if (!window.ShimiAndroid.installApkUpdate) {
+          return { ok: false, error: "يرجى تحديث التطبيق يدوياً من GitHub." };
+        }
+        return await callNativeAsync("installApkUpdate", String(url), String(tag || "latest"));
+      }
+      const resp = await fetch("/api/self_update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: String(url), tag: String(tag || "latest") }),
+      });
+      return await resp.json();
+    },
   };
 })();

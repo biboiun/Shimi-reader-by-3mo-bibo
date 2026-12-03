@@ -1,4 +1,4 @@
-# Shimi v0.3.5
+# Shimi v0.3.6
 
 <div dir="rtl">
 
@@ -26,11 +26,13 @@
   - تكبير وتحريك (`250%`)، عدسة مكبرة (`Z`)، التحكم في السطوع والتباين والتشبّع، وخفض توهج الصفحات ليلاً.
   - حفظ الصفحة الحالية كصورة (`📷`).
 
-### 🔄 محول الكتب والـ OCR الذكي (جديد في v0.3.5)
-- **تحويل `PDF → EPUB` بتقنية الـ OCR** مع دعم **العربية والإنجليزية واليابانية** (الأفقية والعمودية `jpn_vert`):
+### 🔄 محول الكتب والـ OCR والترجمة الذكية (محدّث في v0.3.6)
+- **ترجمة الصفحة والكتاب كاملاً بالذكاء الاصطناعي (`🌐✨`):** دعم **Gemini AI** (لجميع المنصات) و **FreeLLMAPI** (للويندوز والويب مع اختبار الاتصال والبوابة المخصصة)، مع تخطي الصور تلقائياً، وتحديد نطاق الصفحات، والوضع ثنائي اللغة، وتصدير الكتاب كاملاً كـ `EPUB` مترجم.
+- **تحويل `PDF → EPUB` بتقنية الـ OCR** مع دعم **العربية والإنجليزية واليابانية** (الأفقية والعمودية `jpn_vert`) وتحديد نطاق الصفحات (`من ... إلى ...`)، وإمكانية التشغيل مباشرة على أي كتاب موجود في مكتبتك (`🔄`).
   - **✨ ذكاء اصطناعي Gemini AI OCR:** استخراج نصوص بدقة عالية جداً (~99%) للكتب العربية واليابانية والإنجليزية باستخدام مفتاح مجاني من Google AI Studio، مع الحفاظ على الأغلفة والرسومات كصور تلقائياً وتجاهل الزخارف وأرقام الصفحات.
   - **🔍 OCR محلي مجاني عالي الدقة:** يعمل بدون مفتاح عبر `Tesseract.js` ونماذج `tessdata_best` مع معالجة مسبقة للصورة وفلترة الزخارف وحماية صفحة الغلاف والرسومات.
 - **تحويلات أخرى:** `EPUB → PDF`، و `CBR/CBZ → PDF`، و `CBR → CBZ` بدون فقدان جودة.
+- **حذف واسترجاع صفحات الكتب (`🗑️` / `↩️📄`)** + **التحديث التلقائي المباشر** من نافذة `ℹ️ عني / About` للويندوز والأندرويد.
 
 ### 📚 إدارة المكتبة والمميزات الإضافية
 - **حفظ تلقائي للمكتبة** (IndexedDB) مع مجلدات السلاسل والأغلفة وتقدم القراءة والإحصائيات.
@@ -58,11 +60,13 @@
   - Zoom & Pan (`250%`), magnifying lens (`Z`), contrast & saturation controls, night anti-glare dim.
   - Export current page as image (`📷`).
 
-### 🔄 Built-in Converter & AI/Local OCR (New in v0.3.5)
-- **`PDF → EPUB` with OCR** supporting **Arabic (`ara`), English (`eng`), and Japanese (`jpn` & `jpn_vert`)**:
+### 🔄 Built-in Converter, AI Translation & OCR (Updated in v0.3.6)
+- **AI Page & Whole-Book Translation (`🌐✨`):** supports **Gemini AI** (all platforms) and **FreeLLMAPI** (Windows & Web with custom Gateway URL & connection test), automatic image skipping, page/chapter range selection, bilingual mode, and full `EPUB` export.
+- **`PDF → EPUB` with OCR** supporting **Arabic (`ara`), English (`eng`), and Japanese (`jpn` & `jpn_vert`)**, page range selection, and direct one-click Convert/OCR (`🔄`) on existing library books.
   - **✨ Gemini AI OCR:** ~99% accuracy OCR using a free Google AI Studio key (`gemini-3.5-flash-lite`), automatically preserving covers/illustrations as images and ignoring decorative ornaments/page numbers.
   - **🔍 Local High-Accuracy OCR:** Keyless OCR powered by `Tesseract.js v5` (`tessdata_best`) with canvas contrast preprocessing, garbage/ornament line filtering, and automatic cover/artwork preservation.
 - **Other Conversions:** `EPUB → PDF`, `CBR/CBZ → PDF`, and lossless `CBR → CBZ`.
+- **Delete & Restore Book Pages (`🗑️` / `↩️📄`)** + **One-Click Auto-Update** from `ℹ️ About` on Windows and Android.
 
 ### 📚 Library & Productivity
 - **Local Library Persistence** (IndexedDB) with series folders, covers, reading progress, and reading stats.
@@ -105,7 +109,7 @@ The native Kotlin Android wrapper lives in [`android/`](./android) and shares th
 - **Native Android TTS & File Export:** Android `TextToSpeech`, `Open With Shimi` intent filters, and SAF document export.
 
 ### Building the Android APK / بناء ملف الـ APK
-- **GitHub Actions (No setup needed):** Go to the **Actions** tab → **Build Shimi Android APK** → download `Shimi-v0.3.5-Android-APK`.
+- **GitHub Actions (No setup needed):** Go to the **Actions** tab → **Build Shimi Android APK** → download `Shimi-v0.3.6-Android-APK`.
 - **Android Studio:** Open the `android/` directory and select **Build → Build APK(s)**.
 
 ## Antivirus / SmartScreen Note
