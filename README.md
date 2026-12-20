@@ -1,4 +1,4 @@
-# Shimi v0.3.6
+# Shimi v0.3.7
 
 <div dir="rtl">
 
@@ -109,7 +109,7 @@ The native Kotlin Android wrapper lives in [`android/`](./android) and shares th
 - **Native Android TTS & File Export:** Android `TextToSpeech`, `Open With Shimi` intent filters, and SAF document export.
 
 ### Building the Android APK / بناء ملف الـ APK
-- **GitHub Actions (No setup needed):** Go to the **Actions** tab → **Build Shimi Android APK** → download `Shimi-v0.3.6-Android-APK`.
+- **GitHub Actions (No setup needed):** Go to the **Actions** tab → **Build Shimi Android APK** → download `Shimi-v0.3.7-Android-APK`.
 - **Android Studio:** Open the `android/` directory and select **Build → Build APK(s)**.
 
 ## Antivirus / SmartScreen Note

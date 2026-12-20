@@ -46,6 +46,9 @@
     ttsRateSlider: $("ttsRateSlider"),
     ttsRateVal: $("ttsRateVal"),
     ttsAutoNext: $("ttsAutoNext"),
+    ttsSleepSelect: $("ttsSleepSelect"),
+    ttsSleepCountdownRow: $("ttsSleepCountdownRow"),
+    ttsSleepCountdown: $("ttsSleepCountdown"),
     eyeCareBtn: $("eyeCareBtn"),
     eyeCarePanel: $("eyeCarePanel"),
     brightnessSlider: $("brightnessSlider"),
@@ -209,6 +212,10 @@
     seriesCoverInput: $("seriesCoverInput"),
     clearSeriesCoverBtn: $("clearSeriesCoverBtn"),
     seriesSynopsisInput: $("seriesSynopsisInput"),
+    bookStatusRow: $("bookStatusRow"),
+    bookStatusSelect: $("bookStatusSelect"),
+    catRatingPicker: $("catRatingPicker"),
+    clearCatRatingBtn: $("clearCatRatingBtn"),
     bookDetailsModal: $("bookDetailsModal"),
     bdTitle: $("bdTitle"),
     closeBdModalBtn: $("closeBdModalBtn"),
@@ -217,6 +224,7 @@
     bdYear: $("bdYear"),
     bdPublisher: $("bdPublisher"),
     bdPages: $("bdPages"),
+    bdRatingPicker: $("bdRatingPicker"),
     bdCats: $("bdCats"),
     bdSynopsis: $("bdSynopsis"),
     editBdMetaBtn: $("editBdMetaBtn"),
@@ -252,7 +260,19 @@
     coverOffset: false,
     fontSize: parseInt(localStorage.getItem("reader_fontSize") || "19", 10),
     lineHeight: parseFloat(localStorage.getItem("reader_lineHeight") || "1.75"),
-    fontFamily: localStorage.getItem("reader_fontFamily") || '"Segoe UI", Tahoma, Arial, sans-serif',
+    fontFamily: (() => {
+      const saved = localStorage.getItem("reader_fontFamily") || "";
+      // Migrate font values saved by v0.3.6 and older so the font selector never shows a blank option
+      const legacy = {
+        '"Traditional Arabic", "Amiri", "Times New Roman", serif': '"Amiri", "Traditional Arabic", "Noto Serif Arabic", "Times New Roman", serif',
+        '"Cairo", "Tahoma", sans-serif': '"Cairo", "Segoe UI", Tahoma, sans-serif',
+      };
+      const migrated = legacy[saved] || saved;
+      const valid = Array.from(document.querySelectorAll("#fontFamilySelect option")).map((o) => o.value);
+      const finalVal = valid.includes(migrated) ? migrated : '"Segoe UI", Tahoma, Arial, sans-serif';
+      if (finalVal !== saved) localStorage.setItem("reader_fontFamily", finalVal);
+      return finalVal;
+    })(),
     margin: localStorage.getItem("reader_margin") || "normal",
     dirSetting: "auto",
     currentPage: 0,
@@ -262,6 +282,7 @@
     isFlipping: false,
     thumbsOpen: false,
     activeFolder: "ALL",
+    editingRating: 0,
     activeCategoryFilter: "ALL",
     sortBy: localStorage.getItem("reader_sortBy") || "name",
     sortOrder: localStorage.getItem("reader_sortOrder") || "asc",
@@ -498,8 +519,54 @@
     }
   }
 
+  let ttsSleepTimerId = null;
+  let ttsSleepEndAt = 0;
+
+  function clearTtsSleepTimer() {
+    if (ttsSleepTimerId) {
+      clearInterval(ttsSleepTimerId);
+      ttsSleepTimerId = null;
+    }
+    ttsSleepEndAt = 0;
+    if (els.ttsSleepCountdownRow) els.ttsSleepCountdownRow.hidden = true;
+    if (els.ttsSleepCountdown) els.ttsSleepCountdown.textContent = "";
+  }
+
+  function startTtsSleepTimerIfConfigured() {
+    clearTtsSleepTimer();
+    const val = els.ttsSleepSelect ? els.ttsSleepSelect.value : "0";
+    if (!val || val === "0") return;
+    if (val === "page") {
+      if (els.ttsSleepCountdownRow && els.ttsSleepCountdown) {
+        els.ttsSleepCountdown.textContent = L("⏱️ سيتوقف عند نهاية الصفحة الحالية", "⏱️ Stops after current page");
+        els.ttsSleepCountdownRow.hidden = false;
+      }
+      return;
+    }
+    const mins = parseInt(val, 10);
+    if (!mins || mins <= 0) return;
+    ttsSleepEndAt = Date.now() + mins * 60 * 1000;
+    const tick = () => {
+      const remMs = ttsSleepEndAt - Date.now();
+      if (remMs <= 0) {
+        stopTts();
+        return;
+      }
+      const totalSec = Math.ceil(remMs / 1000);
+      const m = Math.floor(totalSec / 60);
+      const s = String(totalSec % 60).padStart(2, "0");
+      if (els.ttsSleepCountdownRow && els.ttsSleepCountdown) {
+        els.ttsSleepCountdown.textContent = L(`⏱️ مؤقت النوم: ${m}:${s}`, `⏱️ Sleep timer: ${m}:${s}`);
+        els.ttsSleepCountdownRow.hidden = false;
+      }
+    };
+    tick();
+    ttsSleepTimerId = setInterval(tick, 1000);
+  }
+
   function stopTts() {
     state.ttsPlaying = false;
+    clearTtsSleepTimer();
     if (window.ShimiPlatform) window.ShimiPlatform.ttsStop();
     else window.speechSynthesis?.cancel();
     els.ttsPlayBtn.textContent = L("▶ تشغيل", "▶ Play");
@@ -519,10 +586,14 @@
     if (!text) {
       els.ttsPlayBtn.textContent = L("▶ تشغيل", "▶ Play");
       state.ttsPlaying = false;
+      clearTtsSleepTimer();
       uiAlert(L("هذه الصفحة لا تحتوي على نص مقروء (قد تكون صفحة مصوّرة).", "This page has no readable text (it may be a scanned image)."));
       return;
     }
     state.ttsPlaying = true;
+    if (!ttsSleepTimerId && els.ttsSleepSelect?.value !== "0") {
+      startTtsSleepTimerIfConfigured();
+    }
     els.ttsPlayBtn.textContent = L("⏸ إيقاف مؤقت", "⏸ Pause");
     els.ttsBtn.classList.add("active-toggle");
 
@@ -530,6 +601,10 @@
     const lang = hasArabic ? "ar-SA" : "en-US";
     const onEnd = () => {
       if (!state.ttsPlaying) return;
+      if (els.ttsSleepSelect?.value === "page") {
+        stopTts();
+        return;
+      }
       if (els.ttsAutoNext.checked && state.currentPage + 1 < state.book.totalPages) {
         if (state.mode === "flip") turnPage(1).then(() => speakCurrentPage());
         else {
@@ -695,9 +770,19 @@
   function getBookStatus(b) {
     if (b.status === "done") return { key: "done", label: L("✓ مكتمل", "✓ Done"), cls: "status-done" };
     if (b.status === "plan") return { key: "plan", label: L("📌 لاحقاً", "📌 Plan"), cls: "status-plan" };
+    if (b.status === "reading") return { key: "reading", label: L("قيد القراءة", "Reading"), cls: "status-reading" };
     if (b.totalPages > 1 && (b.lastPage || 0) >= b.totalPages - 1) return { key: "done", label: L("✓ مكتمل", "✓ Done"), cls: "status-done" };
     if ((b.lastPage || 0) > 0) return { key: "reading", label: L("قيد القراءة", "Reading"), cls: "status-reading" };
     return { key: "unread", label: L("لم يُقرأ", "Unread"), cls: "status-unread" };
+  }
+
+  function syncStarPicker(container, ratingVal) {
+    if (!container) return;
+    const val = Number(ratingVal) || 0;
+    container.querySelectorAll(".rating-star-btn").forEach((btn) => {
+      const star = parseInt(btn.dataset.val, 10) || 0;
+      btn.classList.toggle("active", star <= val);
+    });
   }
 
   function updateSortUI() {
@@ -950,6 +1035,7 @@
       ${catsHtml ? `<div class="book-card-cats">${catsHtml}</div>` : ""}
       <div class="book-row-meta">
         <span class="status-badge ${st.cls}">${st.label}</span>
+        ${b.rating ? `<span class="rating-badge">★ ${b.rating}/5</span>` : ""}
         <span>${b.type.toUpperCase()}</span>
         <span>📅 ${b.year || L("غير محدد", "N/A")}</span>
         <span>${L(`صفحة ${(b.lastPage || 0) + 1} من ${b.totalPages || "?"}`, `Page ${(b.lastPage || 0) + 1} of ${b.totalPages || "?"}`)} (${pct}%)</span>
@@ -1125,7 +1211,7 @@
       </div>
       <div class="folder-book-sub">
         <span>${L(`${filteredBooks.length} كتاب (${doneCount} مكتمل)`, `${filteredBooks.length} books (${doneCount} done)`)}</span>
-        <span>${seriesMeta?.year ? `📅 ${seriesMeta.year}` : L("اضغط للفتح ▾", "Click to open ▾")}</span>
+        <span>${seriesMeta?.rating ? `<span class="rating-badge">★ ${seriesMeta.rating}/5</span> ` : ""}${seriesMeta?.year ? `📅 ${seriesMeta.year}` : L("اضغط للفتح ▾", "Click to open ▾")}</span>
       </div>
     `;
 
@@ -1226,7 +1312,11 @@
     addCatPill("ALL", L("الكل", "All"), allBooks.length);
     const favCount = allBooks.filter((b) => b.favorite || seriesMetaMap.get(b.folder || "كتب فردية")?.favorite).length;
     if (favCount > 0) addCatPill("FAV", L("⭐ المفضلة", "⭐ Favorites"), favCount);
-    const planCount = allBooks.filter((b) => b.status === "plan").length;
+    const readingCount = allBooks.filter((b) => getBookStatus(b).key === "reading").length;
+    if (readingCount > 0) addCatPill("READING", L("📖 أقرأه الآن", "📖 Reading Now"), readingCount);
+    const doneCount = allBooks.filter((b) => getBookStatus(b).key === "done").length;
+    if (doneCount > 0) addCatPill("DONE", L("✅ مكتمل", "✅ Completed"), doneCount);
+    const planCount = allBooks.filter((b) => getBookStatus(b).key === "plan").length;
     if (planCount > 0) addCatPill("PLAN", L("📌 أقرأه لاحقاً", "📌 Plan to Read"), planCount);
     for (const [catName, count] of Array.from(catCountMap.entries()).sort((a, b) => naturalCollator.compare(a[0], b[0]))) {
       addCatPill(catName, `🏷️ ${T_GENRE(catName)}`, count);
@@ -1241,9 +1331,11 @@
 
     const filterBook = (b) => {
       if (catFilter === "FAV" && !b.favorite && !seriesMetaMap.get(b.folder || "كتب فردية")?.favorite) return false;
-      if (catFilter === "PLAN" && b.status !== "plan") return false;
+      if (catFilter === "READING" && getBookStatus(b).key !== "reading") return false;
+      if (catFilter === "DONE" && getBookStatus(b).key !== "done") return false;
+      if (catFilter === "PLAN" && getBookStatus(b).key !== "plan") return false;
       if (catFilter === "NONE" && b.categories && b.categories.length > 0) return false;
-      if (!["ALL", "NONE", "FAV", "PLAN"].includes(catFilter) && !(b.categories || []).includes(catFilter)) return false;
+      if (!["ALL", "NONE", "FAV", "READING", "DONE", "PLAN"].includes(catFilter) && !(b.categories || []).includes(catFilter)) return false;
 
       if (!q) return true;
       const inTitle = (b.title || "").toLowerCase().includes(q);
@@ -1523,6 +1615,7 @@
       `${b.totalPages || "?"} (وصلت لصفحة ${(b.lastPage || 0) + 1})`,
       `${b.totalPages || "?"} (at page ${(b.lastPage || 0) + 1})`
     );
+    syncStarPicker(els.bdRatingPicker, b.rating || 0);
     els.bdSynopsis.textContent = b.synopsis || L("لا توجد نبذة مضافة لهذا الكتاب بعد.", "No synopsis added yet.");
 
     els.bdCoverBox.innerHTML = b.coverDataUrl
@@ -1549,6 +1642,10 @@
     els.seriesCustomFields.hidden = false;
     els.seriesCoverRow.hidden = true;
     els.moveSeriesRow.hidden = false;
+    if (els.bookStatusRow) els.bookStatusRow.hidden = false;
+    if (els.bookStatusSelect) els.bookStatusSelect.value = bookRecord.status || "";
+    state.editingRating = Number(bookRecord.rating) || 0;
+    syncStarPicker(els.catRatingPicker, state.editingRating);
 
     const allBooks = await ReaderStorage.getAllBooks();
     const folders = Array.from(new Set(["كتب فردية", ...allBooks.map((b) => b.folder || "كتب فردية")]));
@@ -1594,6 +1691,9 @@
     els.clearSeriesCoverBtn.hidden = !state.editingSeriesCover;
     els.seriesCoverRow.hidden = false;
     els.moveSeriesRow.hidden = true;
+    if (els.bookStatusRow) els.bookStatusRow.hidden = true;
+    state.editingRating = Number(meta.rating) || 0;
+    syncStarPicker(els.catRatingPicker, state.editingRating);
     els.seriesCustomFields.hidden = false;
     els.editTitleLabel.textContent = L("✏️ اسم السلسلة", "✏️ Series Name");
     els.editTitleInput.value = folderName;
@@ -1804,7 +1904,10 @@
       const record = await ReaderStorage.getBook(id);
       if (!record) return;
       const book = await BookEngine.loadBuffer(record.buffer, record.fileName);
-      await ReaderStorage.updateBookMeta(id, { lastOpened: Date.now() });
+      const openPatch = { lastOpened: Date.now() };
+      // Opening a "Plan to Read" book means the user started it: switch back to automatic status
+      if (record.status === "plan") openPatch.status = "";
+      await ReaderStorage.updateBookMeta(id, openPatch);
       await activateBook(book, id, record.lastPage || 0);
     } catch (err) {
       console.error(err);
@@ -3212,6 +3315,7 @@
           year,
           publisher,
           synopsis,
+          rating: state.editingRating || 0,
         });
       }
       state.editingCatFolderBooks = [];
@@ -3225,6 +3329,8 @@
         year,
         publisher,
         synopsis,
+        status: els.bookStatusSelect ? els.bookStatusSelect.value : "",
+        rating: state.editingRating || 0,
       };
       if (newTitle) patch.title = newTitle;
       await ReaderStorage.updateBookMeta(bookId, patch);
@@ -3347,7 +3453,7 @@
   }
 
   // Check for Updates (GitHub Releases)
-  const SHIMI_APP_VERSION = "0.3.6";
+  const SHIMI_APP_VERSION = "0.3.7";
   function compareSemver(a, b) {
     const pa = String(a || "").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
     const pb = String(b || "").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
@@ -4018,6 +4124,35 @@
   els.editBdMetaBtn.addEventListener("click", () => {
     if (state.previewBookRecord) openCategoryModal(state.previewBookRecord);
   });
+  if (els.catRatingPicker) {
+    els.catRatingPicker.querySelectorAll(".rating-star-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = parseInt(btn.dataset.val, 10) || 0;
+        state.editingRating = state.editingRating === val ? 0 : val;
+        syncStarPicker(els.catRatingPicker, state.editingRating);
+      });
+    });
+  }
+  if (els.clearCatRatingBtn) {
+    els.clearCatRatingBtn.addEventListener("click", () => {
+      state.editingRating = 0;
+      syncStarPicker(els.catRatingPicker, 0);
+    });
+  }
+  if (els.bdRatingPicker) {
+    els.bdRatingPicker.querySelectorAll(".rating-star-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const rec = state.previewBookRecord;
+        if (!rec) return;
+        const val = parseInt(btn.dataset.val, 10) || 0;
+        const nextRating = rec.rating === val ? 0 : val;
+        rec.rating = nextRating;
+        syncStarPicker(els.bdRatingPicker, nextRating);
+        await ReaderStorage.updateBookMeta(rec.id, { rating: nextRating });
+        renderBookshelf();
+      });
+    });
+  }
   if (els.convertBdBookBtn) {
     els.convertBdBookBtn.addEventListener("click", () => {
       const rec = state.previewBookRecord;
@@ -4145,6 +4280,7 @@
         categories: b.categories || [],
         lastPage: b.lastPage || 0,
         status: b.status || "",
+        rating: b.rating || 0,
         lastOpened: b.lastOpened || 0,
       })),
       seriesMeta: Array.from(seriesMetaMap.values()),
@@ -4466,6 +4602,12 @@
     localStorage.setItem("reader_ttsRate", String(state.ttsRate));
     if (state.ttsPlaying) speakCurrentPage();
   });
+  if (els.ttsSleepSelect) {
+    els.ttsSleepSelect.addEventListener("change", () => {
+      if (state.ttsPlaying) startTtsSleepTimerIfConfigured();
+      else clearTtsSleepTimer();
+    });
+  }
 
   els.statsBtn.addEventListener("click", async () => {
     await renderStatsModal();
@@ -4486,6 +4628,7 @@
           categories: bm.categories || [],
           lastPage: bm.lastPage || 0,
           status: bm.status || "",
+          rating: bm.rating || 0,
           lastOpened: bm.lastOpened || Date.now(),
         };
         if (bm.title) patch.title = bm.title;
@@ -4561,11 +4704,44 @@
     }
   });
 
-  els.fontFamilySelect.addEventListener("change", () => {
+  async function ensureReaderFontLoaded(family) {
+    if (!document.fonts?.load) return;
+    const first = String(family || "").split(",")[0].trim();
+    if (!first) return;
+    try {
+      await Promise.race([
+        document.fonts.load(`16px ${first}`, "أبج abc"),
+        new Promise((r) => setTimeout(r, 3500)),
+      ]);
+    } catch {
+      // Offline or font unavailable: fallback fonts are used
+    }
+  }
+
+  function invalidateEpubLayout() {
+    if (state.book && state.book.type === "epub") state.book.layoutKey = "";
+  }
+
+  els.fontFamilySelect.addEventListener("change", async () => {
     state.fontFamily = els.fontFamilySelect.value;
     localStorage.setItem("reader_fontFamily", state.fontFamily);
+    await ensureReaderFontLoaded(state.fontFamily);
+    invalidateEpubLayout();
     refreshCurrentView();
   });
+
+  // Web fonts load asynchronously: re-paginate EPUB once they finish so page breaks match the real font
+  if (document.fonts?.addEventListener) {
+    let fontRelayoutTimer = null;
+    document.fonts.addEventListener("loadingdone", () => {
+      if (!state.book || state.book.type !== "epub") return;
+      clearTimeout(fontRelayoutTimer);
+      fontRelayoutTimer = setTimeout(() => {
+        invalidateEpubLayout();
+        refreshCurrentView();
+      }, 250);
+    });
+  }
   els.marginSelect.addEventListener("change", () => {
     state.margin = els.marginSelect.value;
     localStorage.setItem("reader_margin", state.margin);

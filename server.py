@@ -968,7 +968,7 @@ def forward_openai_chat(target_url, api_key, req_payload):
     headers = {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {api_key or 'free'}",
-        "User-Agent": "Shimi/0.3.6",
+        "User-Agent": "Shimi/0.3.7",
     }
     try:
         req = urllib.request.Request(
@@ -1024,7 +1024,7 @@ def start_windows_self_update(url, tag="latest"):
 
     safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", tag or "latest")
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Shimi-Updater/0.3.6"})
+        req = urllib.request.Request(url, headers={"User-Agent": "Shimi-Updater/0.3.7"})
         tmp_root = Path(tempfile.gettempdir()) / f"shimi_upd_{os.getpid()}"
         tmp_root.mkdir(parents=True, exist_ok=True)
         zip_path = tmp_root / f"Shimi-{safe_tag}.zip"

@@ -107,7 +107,7 @@ window.BookConverter = {
     const compact = t.replace(/\s+/g, "");
     if (!compact) return true;
     // Pure decorative dividers / ornaments misread as long digit+punctuation strings
-    const digitsAndPunct = (compact.match(/[0-9٠-٩.,:;[\](){}_\-=+|\\\/<>~`*^%$#@!]/g) || []).length;
+    const digitsAndPunct = (compact.match(/[0-9٠-٩.,:;[\](){}_\-=+|\\\/<>~\x60*^%$#@!]/g) || []).length;
     if (compact.length >= 6 && digitsAndPunct / compact.length > 0.78 && !/^\d{1,4}$/.test(compact)) {
       return true;
     }

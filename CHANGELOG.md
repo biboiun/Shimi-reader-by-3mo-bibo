@@ -1,5 +1,35 @@
 # Changelog / سجل التغييرات
 
+## [v0.3.7] - 2026-12-06
+
+<div dir="rtl">
+
+### ✨ المميزات والتحديثات الجديدة (بالعربية)
+- **حالات القراءة الكاملة + التقييم الشخصي بالنجوم (`★ 1–5`):**
+  - إضافة فلاتر واضحة في المكتبة لـ **📖 أقرأه الآن** و **✅ مكتمل** بجانب **📌 أقرأه لاحقاً** و **⭐ المفضلة**.
+  - إمكانية تحديد حالة القراءة يدوياً أو تركها تلقائية حسب التقدم، مع إكمال الكتاب تلقائياً عند الوصول لنهايته.
+  - إضافة **تقييم بالنجوم (★ 1–5)** للكتب والسلاسل في نافذة تفاصيل الكتاب التفاعلية ونافذة تعديل البيانات، مع عرض شارة التقييم على بطاقات الكتب والسلاسل، وحفظها في النسخ الاحتياطي والاستعادة.
+- **مؤقت النوم للقراءة الصوتية (`⏲️ Sleep Timer`):**
+  - إضافة مؤقت نوم داخل لوحة الـ TTS لإيقاف القراءة الصوتية تلقائياً بعد **`15 / 30 / 45 / 60` دقيقة** أو عند **نهاية الصفحة الحالية** مع عداد تنازلي حي.
+- **خطوط عربية مريحة للقراءة (`أع`):**
+  - إضافة خطوط عربية مخصصة لقارئ الـ EPUB (**Amiri**، **Noto Naskh Arabic**، **Cairo**، **Tajawal**) مع بدائل محلية نظيفة للعمل على الويندوز والأندرويد والويب.
+- **تحديث الإصدار:** ترقية رقم الإصدار إلى **v0.3.7** عبر الويب، الديسكتوب (`Shimi.exe` و `Shimi-v0.3.7-Windows.zip`)، والأندرويد (`versionCode = 7`, `Shimi-v0.3.7-Android.apk`).
+
+</div>
+
+### ✨ New Features & Improvements (English)
+- **Complete Reading Statuses & 5-Star Ratings (`★ 1–5`):**
+  - Added dedicated library filter pills for **📖 Reading Now** and **✅ Completed** alongside **📌 Plan to Read** and **⭐ Favorites**.
+  - Added manual reading status override (`Auto / Reading / Completed / Plan to Read`) in book edit settings alongside automatic completion at the end of a book.
+  - Added **1–5 Star Ratings** for both books and series (interactive star picker in Book Details and Edit modals, gold rating badges on cards/rows, and full JSON backup/restore support).
+- **TTS Sleep Timer (`⏲️`):**
+  - Added a configurable Sleep Timer inside the Read Aloud (TTS) popover (`Off`, `End of current page`, `15 / 30 / 45 / 60 min`) with a live countdown indicator.
+- **Enhanced Arabic Reading Fonts:**
+  - Added curated Arabic book typography options (**Amiri**, **Noto Naskh Arabic**, **Cairo**, **Tajawal**) with crisp cross-platform fallbacks for Windows, Web, and Android.
+- **Version Bump:** Updated version to **v0.3.7** across Web, Desktop (`Shimi.exe` & `Shimi-v0.3.7-Windows.zip`), and Android (`versionCode = 7`, `Shimi-v0.3.7-Android.apk`).
+
+---
+
 ## [v0.3.6] - 2026-12-03
 
 <div dir="rtl">
